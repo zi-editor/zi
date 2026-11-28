@@ -7,6 +7,7 @@ mod dot;
 mod edit;
 mod event;
 mod indent;
+mod input;
 mod lifecycle;
 mod marks;
 mod motion;
