@@ -5,6 +5,7 @@ mod server;
 #[doc(hidden)]
 pub mod to_proto;
 
+use std::any::Any;
 use std::ffi::{OsStr, OsString};
 use std::future::Future;
 use std::io;
@@ -33,7 +34,7 @@ pub fn start<C>(
     cwd: impl AsRef<Path>,
     cmd: impl AsRef<OsStr>,
     args: impl IntoIterator<Item = impl AsRef<OsStr>>,
-) -> Result<(ServerSocket, impl Future<Output = Result<()>> + 'static)>
+) -> Result<(ServerSocket, u32, impl Future<Output = Result<()>> + 'static)>
 where
     C: async_lsp::LanguageClient<
             NotifyResult = ControlFlow<crate::Result<()>>,
@@ -60,7 +61,8 @@ where
         .kill_on_drop(true)
         .spawn()?;
 
-    tracing::info!(?cmd, ?cwd, pid = child.id(), "spawned language server");
+    let pid = child.id();
+    tracing::info!(?cmd, ?cwd, pid, "spawned language server");
 
     let stdout = child.stdout.take().unwrap();
     let stdin = child.stdin.take().unwrap();
@@ -68,7 +70,7 @@ where
 
     let name = cmd.to_string_lossy().into_owned();
 
-    Ok((server, async move {
+    Ok((server, pid, async move {
         // Owned by the main loop so the server is killed when the loop is dropped or aborted.
         let _child = child;
         tokio::spawn(async move {
@@ -99,6 +101,10 @@ impl LanguageServerConfig {
 }
 
 impl zi::LanguageServiceConfig for LanguageServerConfig {
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+
     fn spawn(
         &self,
         cwd: &Path,
@@ -106,19 +112,34 @@ impl zi::LanguageServiceConfig for LanguageServerConfig {
     ) -> anyhow::Result<(Box<dyn zi::LanguageService + Send>, BoxFuture<'static, anyhow::Result<()>>)>
     {
         tracing::debug!(command = ?self.command, args = ?self.args, "spawn language server");
-        let (server, fut) =
+        let (server, pid, fut) =
             start(LanguageClient::new(client.clone()), cwd, &self.command, &self.args[..])?;
-        Ok((Box::new(LanguageService::new(client, server)), Box::pin(fut.map_err(Into::into))))
+        let service = LanguageService::new(client, server).with_process_id(pid);
+        Ok((Box::new(service), Box::pin(fut.map_err(Into::into))))
     }
 }
 
-trait EditorExt {
+pub trait EditorExt {
+    /// The running or exited LSP server for `service`, if it was started and is an LSP server.
     fn language_server(&mut self, service: zi::LanguageServiceId) -> Option<&mut LanguageService>;
+
+    /// The config of `service`, if it is defined as an LSP server.
+    fn language_server_config(
+        &self,
+        service: zi::LanguageServiceId,
+    ) -> Option<&LanguageServerConfig>;
 }
 
 impl EditorExt for zi::Editor {
     fn language_server(&mut self, service: zi::LanguageServiceId) -> Option<&mut LanguageService> {
-        self.language_service(service).map(downcast_mut)
+        self.language_service(service)?.as_any_mut().downcast_mut()
+    }
+
+    fn language_server_config(
+        &self,
+        service: zi::LanguageServiceId,
+    ) -> Option<&LanguageServerConfig> {
+        self.language_config().language_service_config(service)?.as_any().downcast_ref()
     }
 }
 

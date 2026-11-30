@@ -9,10 +9,11 @@ use futures_core::future::BoxFuture;
 use futures_util::FutureExt;
 use url::Url;
 
+use super::event_loop::TimedOut;
 use super::{Result, Selector, active_servers_of, callback_with_timeout, event};
 use crate::buffer::Buffer;
 use crate::buffer::picker::{BufferPicker, BufferPickerEntry};
-use crate::language_service::{LanguageServiceInstance, lstypes};
+use crate::language_service::{LanguageServiceInstance, StartError, lstypes};
 use crate::lstypes::{TextExt, WorkspaceFolder};
 use crate::{
     BufferId, Editor, FileType, LanguageClient, LanguageService, LanguageServiceId, Location,
@@ -182,7 +183,7 @@ impl Editor {
     }
 
     #[expect(clippy::unused_self, reason = "the root will come from per-server config")]
-    fn lsp_root_path(&self, _server: LanguageServiceId) -> PathBuf {
+    pub(super) fn lsp_root_path(&self, _server: LanguageServiceId) -> PathBuf {
         // TODO this should be configurable per language server
         std::env::current_dir().unwrap()
     }
@@ -210,10 +211,8 @@ impl Editor {
                 continue;
             }
 
-            if self
-                .starting_language_services
-                .get(&service_id)
-                .is_some_and(|starting| starting.strong_count() > 0)
+            if let Some(LanguageServiceStartup::Starting) =
+                self.language_service_startups.get(&service_id)
             {
                 continue;
             }
@@ -226,13 +225,18 @@ impl Editor {
             let client = LanguageClient::new(service_id, self.client());
             let root_path = self.lsp_root_path(service_id);
             let workspace_root = self.lsp_workspace_root(service_id);
-            let (service, fut) = service_config.spawn(&root_path, client)?;
+            let (service, fut) = match service_config.spawn(&root_path, client) {
+                Ok(spawned) => spawned,
+                Err(err) => {
+                    let err = StartError::Spawn(Arc::new(err));
+                    self.language_service_startups
+                        .insert(service_id, LanguageServiceStartup::Failed(err.clone()));
+                    return Err(err.into());
+                }
+            };
             let handle = tokio::spawn(fut);
             let mut service = LanguageServiceInstance::new(service, handle);
-
-            // Dropped with the init future, so a failed or timed out start allows a retry.
-            let starting = Arc::new(());
-            self.starting_language_services.insert(service_id, Arc::downgrade(&starting));
+            self.language_service_startups.insert(service_id, LanguageServiceStartup::Starting);
 
             callback_with_timeout(
                 &self.callbacks_tx,
@@ -245,11 +249,27 @@ impl Editor {
                             workspace_folders: vec![workspace_root],
                         })
                         .await?;
-
-                    Ok((service, starting))
+                    Ok(service)
                 },
-                move |editor, (mut service, _starting)| {
-                    service.initialized()?;
+                move |editor, res| {
+                    let res = res.and_then(|mut service| {
+                        service.initialized()?;
+                        Ok(service)
+                    });
+                    let service = match res {
+                        Ok(service) => service,
+                        Err(err) => {
+                            let err = match err.downcast::<TimedOut>() {
+                                Ok(timed_out) => StartError::Timeout(timed_out.after),
+                                Err(err) => StartError::Initialize(Arc::new(err)),
+                            };
+                            editor
+                                .language_service_startups
+                                .insert(service_id, LanguageServiceStartup::Failed(err.clone()));
+                            return Err(err.into());
+                        }
+                    };
+                    editor.language_service_startups.remove(&service_id);
                     tracing::info!(%service_id, "language service initialized");
 
                     assert!(
@@ -480,4 +500,11 @@ impl Editor {
             Ok(())
         }
     }
+}
+
+pub(super) enum LanguageServiceStartup {
+    /// Spawned and waiting for `initialize` to return.
+    Starting,
+    /// The last start failed.
+    Failed(StartError),
 }

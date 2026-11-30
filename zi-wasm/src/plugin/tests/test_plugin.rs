@@ -25,6 +25,7 @@ async fn smoke() -> anyhow::Result<()> {
                     command("foo", 0..=1, CommandFlags::RANGE),
                     command("stale-view", 0..=0, CommandFlags::empty()),
                     command("readonly-without-edit-support", 0..=0, CommandFlags::empty()),
+                    command("scratch", 0..=0, CommandFlags::empty()),
                 ]
             }
         );
@@ -52,6 +53,7 @@ async fn smoke() -> anyhow::Result<()> {
 
         exec_ok(&mut store, &plugin, "foo", &["a"]).await?;
         exec_ok(&mut store, &plugin, "readonly-without-edit-support", &[]).await?;
+        exec_ok(&mut store, &plugin, "scratch", &[]).await?;
 
         lifecycle.call_shutdown(&mut store).await?;
         Ok(())

@@ -24,6 +24,10 @@ impl<St: Default> Default for FakeLanguageServerTemplate<St> {
 impl<St: Clone + Send + Sync + 'static> zi::LanguageServiceConfig
     for FakeLanguageServerTemplate<St>
 {
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+
     fn spawn(
         &self,
         _cwd: &Path,

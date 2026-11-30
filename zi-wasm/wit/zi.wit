@@ -63,6 +63,75 @@ interface lsp {
     }
 
     add-server: func(id: string, server: server);
+
+    enum position-encoding {
+        utf8,
+        utf16,
+    }
+
+    flags capabilities {
+        definition,
+        declaration,
+        implementation,
+        type-definition,
+        references,
+        completion,
+        diagnostics,
+        semantic-tokens,
+        formatting,
+    }
+
+    record server-info {
+        name: string,
+        version: option<string>,
+    }
+
+    /// Why a language service failed to start.
+    variant start-error {
+        /// The service couldn't be spawned, such as when its executable doesn't exist.
+        spawn(string),
+        /// `initialize` or `initialized` failed.
+        initialize(string),
+        /// `initialize` didn't return within this many milliseconds.
+        timeout(u64),
+    }
+
+    enum service-state {
+        /// Initialized and running.
+        running,
+        /// Initialized, but the server has since exited or crashed.
+        exited,
+        /// Waiting for `initialize` to return.
+        starting,
+        /// The last attempt to start it failed. `get-error` says why.
+        failed,
+        /// Defined, but no buffer of its file types has been opened yet.
+        not-started,
+        /// A language uses it, but it has no definition.
+        undefined,
+    }
+
+    /// A language service, by id. Each method reads the service's current state.
+    resource language-service {
+        get-id: func() -> string;
+        get-state: func() -> service-state;
+        /// Why the last start failed, while the state is `failed`.
+        get-error: func() -> option<start-error>;
+        /// `none` if the service is not defined, or is not an LSP server.
+        get-command: func() -> option<server>;
+        /// The file types configured to use this service.
+        get-filetypes: func() -> list<string>;
+
+        // The rest are `none` until the service has initialized.
+        get-server-info: func() -> option<server-info>;
+        get-pid: func() -> option<u32>;
+        get-root: func() -> option<string>;
+        get-position-encoding: func() -> option<position-encoding>;
+        get-capabilities: func() -> option<capabilities>;
+    }
+
+    /// Every language service that is defined or that a language uses, by id.
+    get-services: func() -> list<language-service>;
 }
 
 interface language {
@@ -113,6 +182,8 @@ interface editor {
     open-jump-list: func();
     open-file-explorer: func(path: string);
 
+    /// Every buffer, in no particular order.
+    get-buffers: func() -> list<buffer>;
     /// A new buffer named `name` holding `text`, that no file backs. Its text supports edits.
     create-buffer: func(name: string, text: string) -> buffer;
 
@@ -157,6 +228,9 @@ interface editor {
         scroll-by: func(direction: direction, amount: u32);
         align: func(alignment: vertical-alignment);
         focus: func();
+        /// Split this view in `direction`, focus the new view and return it. It shows the same buffer.
+        split: func(direction: direction) -> view;
+        set-buffer: func(buf: borrow<buffer>);
     }
 
     resource buffer {
@@ -164,6 +238,7 @@ interface editor {
         get-file-path: func() -> option<string>;
         get-flags: func() -> buffer-flags;
         len-lines: func() -> u32;
+        get-filetype: func() -> string;
         /// Fails if `value` is false and the buffer's text doesn't support edits.
         set-readonly: func(value: bool) -> result<_, string>;
         set-buf-hidden: func(value: buf-hidden);

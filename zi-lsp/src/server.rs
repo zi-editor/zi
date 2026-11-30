@@ -23,6 +23,8 @@ pub struct LanguageService {
             + Sync,
     >,
     capabilities: Arc<OnceLock<lsp_types::ServerCapabilities>>,
+    server_info: Arc<OnceLock<lsp_types::ServerInfo>>,
+    process_id: Option<u32>,
     position_encoding: OnceLock<lstypes::PositionEncoding>,
     // Keeping track of this here for encoding conversions (and sanity checks)
     texts: HashMap<Url, (i32, Rope)>,
@@ -45,10 +47,28 @@ impl LanguageService {
             service_id,
             server: Box::new(server),
             capabilities: Default::default(),
+            server_info: Default::default(),
+            process_id: None,
             position_encoding: Default::default(),
             texts: Default::default(),
             semantic_tokens_legend: Default::default(),
         }
+    }
+
+    #[must_use]
+    pub fn with_process_id(mut self, pid: u32) -> Self {
+        self.process_id = Some(pid);
+        self
+    }
+
+    /// The server's name and version, if it sent them when it initialized.
+    pub fn server_info(&self) -> Option<&lsp_types::ServerInfo> {
+        self.server_info.get()
+    }
+
+    /// The process id of the server, if it runs as a separate process.
+    pub fn process_id(&self) -> Option<u32> {
+        self.process_id
     }
 
     #[inline]
@@ -70,7 +90,7 @@ impl LanguageService {
             .clone()
     }
 
-    pub(crate) fn position_encoding(&self) -> lstypes::PositionEncoding {
+    pub fn position_encoding(&self) -> lstypes::PositionEncoding {
         *self.position_encoding.get_or_init(|| match &Self::capabilities(self).position_encoding {
             Some(encoding) => match encoding {
                 enc if *enc == lsp_types::PositionEncodingKind::UTF8 => {
@@ -170,6 +190,7 @@ impl zi::LanguageService for LanguageService {
 
     fn initialize(&mut self, params: lstypes::InitializeParams) -> ResponseFuture<()> {
         let caps = Arc::clone(&self.capabilities);
+        let server_info = Arc::clone(&self.server_info);
         #[expect(
             deprecated,
             reason = "root_uri and root_path are deprecated but older servers still read them"
@@ -196,6 +217,9 @@ impl zi::LanguageService for LanguageService {
         Box::pin(async move {
             let result = fut.await?;
             caps.set(result.capabilities).expect("capabilities already initialized");
+            if let Some(info) = result.server_info {
+                let _ = server_info.set(info);
+            }
             Ok(())
         })
     }

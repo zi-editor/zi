@@ -19,6 +19,7 @@ mod wit {
         with: {
             "zi:api/editor.view": ::zi::ViewId,
             "zi:api/editor.buffer": ::zi::BufferId,
+            "zi:api/lsp.language-service": ::zi::LanguageServiceId,
         },
         additional_derives: [
             Clone,

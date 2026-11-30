@@ -6,7 +6,6 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 use std::{fmt, io, mem};
 
-use anyhow::anyhow;
 use futures_util::stream::{self, FuturesUnordered};
 use futures_util::{Stream, StreamExt};
 use tokio::sync::Notify;
@@ -83,26 +82,44 @@ pub(super) fn callback<R: Send + 'static>(
     fut: impl Future<Output = Result<R, Error>> + Send + 'static,
     f: impl FnOnce(&mut Editor, R) -> Result<(), Error> + Send + 'static,
 ) {
-    callback_with_timeout(tx, desc, Duration::from_secs(3), fut, f);
+    callback_with_timeout(tx, desc, Duration::from_secs(3), fut, |editor, res| f(editor, res?));
 }
 
+/// Run `fut`, then `f` on the editor with its result, or with an error if it timed out.
 pub(super) fn callback_with_timeout<R: Send + 'static>(
     tx: &CallbacksSender,
     desc: impl fmt::Display + Send + 'static,
     timeout: Duration,
     fut: impl Future<Output = Result<R, Error>> + Send + 'static,
-    f: impl FnOnce(&mut Editor, R) -> Result<(), Error> + Send + 'static,
+    f: impl FnOnce(&mut Editor, Result<R, Error>) -> Result<(), Error> + Send + 'static,
 ) {
     tx.send(Box::pin(async move {
-        let res = tokio::time::timeout(timeout, fut).await.map_err(
-            |_: tokio::time::error::Elapsed| anyhow!("{desc} timed out after {timeout:?}"),
-        )??;
+        let res = tokio::time::timeout(timeout, fut).await.unwrap_or_else(
+            |_: tokio::time::error::Elapsed| {
+                Err(TimedOut { desc: desc.to_string().into(), after: timeout }.into())
+            },
+        );
 
         Ok(Box::new(move |editor: &mut Editor| f(editor, res))
             as Box<dyn FnOnce(&mut Editor) -> Result<(), Error> + Send>)
     }))
     .expect("send failed");
 }
+
+/// A callback's future didn't finish within `after`.
+#[derive(Debug)]
+pub(super) struct TimedOut {
+    desc: Box<str>,
+    pub(super) after: Duration,
+}
+
+impl fmt::Display for TimedOut {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} timed out after {:?}", self.desc, self.after)
+    }
+}
+
+impl std::error::Error for TimedOut {}
 
 impl Editor {
     async fn shutdown(&mut self) {

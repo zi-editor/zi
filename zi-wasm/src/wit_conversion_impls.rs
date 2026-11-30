@@ -118,3 +118,72 @@ impl From<command::CommandFlags> for zi::command::CommandFlags {
         .expect("invalid command flags")
     }
 }
+
+impl From<&zi::LanguageServiceState> for api::lsp::ServiceState {
+    fn from(state: &zi::LanguageServiceState) -> Self {
+        match state {
+            zi::LanguageServiceState::Running(_) => Self::Running,
+            zi::LanguageServiceState::Exited(_) => Self::Exited,
+            zi::LanguageServiceState::Starting => Self::Starting,
+            zi::LanguageServiceState::Failed(_) => Self::Failed,
+            zi::LanguageServiceState::NotStarted => Self::NotStarted,
+            zi::LanguageServiceState::Undefined => Self::Undefined,
+        }
+    }
+}
+
+impl From<&zi::StartError> for api::lsp::StartError {
+    fn from(err: &zi::StartError) -> Self {
+        match err {
+            zi::StartError::Spawn(err) => Self::Spawn(zi::ErrorChain(err).to_string()),
+            zi::StartError::Initialize(err) => Self::Initialize(zi::ErrorChain(err).to_string()),
+            zi::StartError::Timeout(after) => {
+                Self::Timeout(u64::try_from(after.as_millis()).unwrap_or(u64::MAX))
+            }
+        }
+    }
+}
+
+impl From<&zi_lsp::LanguageServerConfig> for api::lsp::Server {
+    fn from(config: &zi_lsp::LanguageServerConfig) -> Self {
+        let zi_lsp::LanguageServerConfig { command, args } = config;
+        Self {
+            command: command.to_string_lossy().into_owned(),
+            args: args.iter().map(|arg| arg.to_string_lossy().into_owned()).collect(),
+        }
+    }
+}
+
+impl From<zi::lstypes::PositionEncoding> for api::lsp::PositionEncoding {
+    fn from(encoding: zi::lstypes::PositionEncoding) -> Self {
+        match encoding {
+            zi::lstypes::PositionEncoding::Utf8 => Self::Utf8,
+            zi::lstypes::PositionEncoding::Utf16 => Self::Utf16,
+        }
+    }
+}
+
+impl From<zi::ServiceCapabilities> for api::lsp::Capabilities {
+    fn from(caps: zi::ServiceCapabilities) -> Self {
+        use api::lsp::Capabilities as Wit;
+        use zi::ServiceCapabilities as Zi;
+
+        let mut out = Wit::empty();
+        for (zi, wit) in [
+            (Zi::DEFINITION, Wit::DEFINITION),
+            (Zi::DECLARATION, Wit::DECLARATION),
+            (Zi::IMPLEMENTATION, Wit::IMPLEMENTATION),
+            (Zi::TYPE_DEFINITION, Wit::TYPE_DEFINITION),
+            (Zi::REFERENCES, Wit::REFERENCES),
+            (Zi::COMPLETION, Wit::COMPLETION),
+            (Zi::DIAGNOSTICS, Wit::DIAGNOSTICS),
+            (Zi::SEMANTIC_TOKENS, Wit::SEMANTIC_TOKENS),
+            (Zi::FORMATTING, Wit::FORMATTING),
+        ] {
+            if caps.contains(zi) {
+                out |= wit;
+            }
+        }
+        out
+    }
+}
