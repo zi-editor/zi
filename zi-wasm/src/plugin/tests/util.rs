@@ -85,7 +85,7 @@ pub(super) async fn active_buffer(client: &zi::Client) -> (String, bool) {
     client
         .with(|editor| {
             let buf = editor.buffer(zi::Active);
-            (buf.text().to_string(), *buf.settings().readonly.read())
+            (buf.text().to_string(), buf.is_readonly())
         })
         .await
 }

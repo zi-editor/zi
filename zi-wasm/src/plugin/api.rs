@@ -330,7 +330,7 @@ impl api::lsp::Host for HostState {
     }
 }
 
-/// What the service reported when it initialized, if it has.
+/// The service's root and capabilities, once it has initialized.
 fn details(state: zi::LanguageServiceState) -> Option<zi::ServiceDetails> {
     match state {
         zi::LanguageServiceState::Running(details) | zi::LanguageServiceState::Exited(details) => {

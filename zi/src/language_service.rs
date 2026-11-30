@@ -248,7 +248,8 @@ bitflags::bitflags! {
     }
 }
 
-/// What the editor knows about a configured language service. See [`crate::Editor::language_services`].
+/// What the editor knows about a language service that is defined or that a language uses.
+/// See [`crate::Editor::language_services`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LanguageServiceInfo {
     pub id: LanguageServiceId,

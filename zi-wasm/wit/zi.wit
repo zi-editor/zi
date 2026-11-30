@@ -107,7 +107,7 @@ interface lsp {
         get-state: func() -> service-state;
         /// Why the last start failed, while the state is `failed`.
         get-error: func() -> option<string>;
-        /// `none` if the service is not defined.
+        /// `none` if the service is not defined, or is not an LSP server.
         get-command: func() -> option<server>;
         /// The file types configured to use this service.
         get-filetypes: func() -> list<string>;
