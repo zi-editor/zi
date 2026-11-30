@@ -5736,11 +5736,11 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "arbitrary",
+ "bitflags 2.13.2",
  "expect-test",
  "rel",
  "stdx",
  "tree-sitter",
- "zi-tui",
 ]
 
 [[package]]
@@ -5916,6 +5916,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "ratatui",
+ "zi-core",
 ]
 
 [[package]]

@@ -9,4 +9,5 @@ workspace = true
 [dependencies]
 ratatui = { version = "0.30", features = ["unstable"] }
 anyhow = { workspace = true }
+zi-core = { workspace = true }
 
