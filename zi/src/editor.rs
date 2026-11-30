@@ -13,6 +13,7 @@ mod file_io;
 mod lsp_requests;
 mod marks;
 mod operator_target;
+mod paste;
 mod pickers;
 mod register;
 mod render;
@@ -680,6 +681,10 @@ impl Editor {
     pub fn handle_input(&mut self, event: impl Into<Event>) {
         match event.into() {
             Event::Key(key) => self.handle_key_event(key),
+            Event::Paste(text) => {
+                self.status_error = None;
+                set_error_if!(self: self.handle_paste(text));
+            }
             Event::Resize(width, height) => self.resize(Size::new(width, height)),
         }
     }
@@ -1068,7 +1073,7 @@ impl Editor {
 
         // Replay each recorded event
         for event in events {
-            self.handle_key_event(event);
+            self.handle_input(event);
         }
 
         // Stop replaying
@@ -1146,27 +1151,13 @@ impl Editor {
     fn insert_to_normal(&mut self) {
         assert_eq!(self.mode(), Mode::Insert);
         set_error_if!(self: self.repeat_insert());
-        let (view, buf) = self.get(Active);
+        let (_, buf) = self.get(Active);
 
-        {
-            // Clear any whitespace at the end of the cursor line when exiting insert mode
-            let cursor = self[view].cursor();
-            if let Some(range) = self[buf].text().line(cursor.line()).and_then(|line| {
-                let end = Point::new(cursor.line(), line.len_bytes());
-                let mut start = end;
-                for c in line.chars().rev() {
-                    if !c.is_whitespace() {
-                        break;
-                    }
-
-                    start = start.left_bytes(c.len_utf8());
-                }
-
-                (start != end).then(|| PointRange::new(start, end))
-            }) {
-                let byte_range = self[buf].text().point_range_to_byte_range(range);
-                let _ = self.edit(Active, &Deltas::delete(byte_range));
-            }
+        let State::Insert(state) = &mut self.state else { unreachable!("not in insert mode") };
+        if let Some((autoindent_buffer, end)) = state.autoindent.take() {
+            let range = PointRange::new(end.with_byte_col(0), end);
+            let byte_range = self[autoindent_buffer].text().point_range_to_byte_range(range);
+            let _ = self.edit(autoindent_buffer, &Deltas::delete(byte_range));
         }
 
         self[buf].snapshot(SnapshotFlags::empty());
@@ -1184,9 +1175,10 @@ impl Editor {
         let Some(count) = state.count.take() else { return Ok(()) };
         let edits = std::mem::take(&mut state.edits);
         for _ in 1..count.get() {
-            for &edit in &edits {
+            for edit in &edits {
                 match edit {
-                    InsertEdit::Char(c) => self.insert_char(Active, c)?,
+                    InsertEdit::Char(c) => self.insert_char(Active, *c)?,
+                    InsertEdit::Paste(text) => self.insert_paste(text)?,
                     InsertEdit::DeleteChar => self.delete_char(Active)?,
                 }
             }
@@ -1274,8 +1266,8 @@ impl Editor {
     }
 
     pub fn repeat_last_insert(&mut self) -> Result<(), EditError> {
-        for kev in self.dot.events().to_vec() {
-            self.handle_key_event(kev);
+        for event in self.dot.events().to_vec() {
+            self.handle_input(event);
         }
 
         Ok(())
@@ -1319,6 +1311,7 @@ impl Editor {
 
                 buf.edit(&Deltas::delete(start_byte_idx..byte_idx));
                 if let State::Insert(state) = &mut self.state {
+                    state.invalidate_autoindent(buf.id());
                     state.record_delete(byte_idx - start_byte_idx);
                 }
 
@@ -1357,7 +1350,16 @@ impl Editor {
         match c {
             '\n' => {
                 self.set_cursor_bytewise(view_id, cursor_byte + c.len_utf8());
+                let line_start = self.cursor(view_id);
                 self.indent_newline(view_id)?;
+                let (view, buf) = self.get(view_id);
+                let end = self.cursor(view);
+                let line_len = self[buf].text().line(end.line()).map_or(0, |line| line.len_bytes());
+                if end != line_start && end.byte_col() == line_len {
+                    if let State::Insert(state) = &mut self.state {
+                        state.autoindent = Some((buf, end));
+                    }
+                }
             }
             _ => {
                 self.motion(Active, motion::NextChar)?;
@@ -1524,6 +1526,10 @@ impl Editor {
 
         if *self[buf].settings().readonly.read() {
             return Err(EditError::Readonly);
+        }
+
+        if let State::Insert(state) = &mut self.state {
+            state.invalidate_autoindent(buf);
         }
 
         if !flags.contains(EditFlags::NO_RECORD) {

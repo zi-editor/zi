@@ -15,6 +15,9 @@ pub trait DynKeymap<M = Mode, K = KeyEvent, V = Action> {
 
     /// Whether keys pressed in `mode` so far are the start of a longer sequence
     fn is_pending(&self, mode: &M) -> bool;
+
+    /// Clear the keys pressed in `mode` so far and return them
+    fn take_pending(&mut self, mode: &M) -> Vec<K>;
 }
 
 #[derive(Debug, Clone)]
@@ -43,6 +46,11 @@ where
 
     fn is_pending(&self, mode: &M) -> bool {
         self.last_mode.as_ref() == Some(mode) && !self.buffer.is_empty()
+    }
+
+    fn take_pending(&mut self, mode: &M) -> Vec<K> {
+        let pending = std::mem::take(&mut self.buffer);
+        if self.last_mode.as_ref() == Some(mode) { pending } else { Vec::new() }
     }
 }
 
@@ -298,6 +306,12 @@ where
 
     fn is_pending(&self, mode: &M) -> bool {
         self.a.is_pending(mode) || self.b.is_pending(mode)
+    }
+
+    fn take_pending(&mut self, mode: &M) -> Vec<K> {
+        let left = self.a.take_pending(mode);
+        let right = self.b.take_pending(mode);
+        if right.is_empty() { left } else { right }
     }
 }
 
