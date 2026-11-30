@@ -763,32 +763,6 @@ impl Editor {
         mode!(self)
     }
 
-    pub fn visual_anchor(&self) -> Option<Point> {
-        self.state.visual_anchor()
-    }
-
-    pub fn visual_selection(&self, selector: impl Selector<ViewId>) -> Option<visual::Selection> {
-        let anchor = self.state.visual_anchor()?;
-        let view = selector.select(self);
-        let cursor = self[view].cursor();
-        let (start, end) = if anchor <= cursor { (anchor, cursor) } else { (cursor, anchor) };
-
-        match mode!(self) {
-            Mode::Visual => Some(visual::Selection::Charwise { start, end }),
-            Mode::VisualLine => {
-                Some(visual::Selection::Line { start_line: start.line(), end_line: end.line() })
-            }
-            Mode::VisualBlock => {
-                Some(visual::Selection::block(&self[self.view(view).buffer()], anchor, cursor))
-            }
-            Mode::Normal
-            | Mode::Insert
-            | Mode::Command
-            | Mode::OperatorPending(_)
-            | Mode::ReplacePending => None,
-        }
-    }
-
     /// Replay the last change (dot repeat)
     pub fn dot_repeat(&mut self) {
         // Collect the events to replay (we can't borrow self.dot while replaying)
@@ -908,80 +882,6 @@ impl Editor {
 
     pub fn theme(&self) -> Setting<Theme> {
         self.settings().theme.share()
-    }
-
-    pub fn visual_op(&mut self, operator: Operator, selector: impl Selector<ViewId> + Copy) {
-        let Some(sel) = self.visual_selection(selector) else { return };
-        let view = selector.select(self);
-        let buf = self.view(view).buffer();
-        let content = sel.content(self.db.buffers[buf].text());
-        let kind = sel.register_kind();
-        self.set_unnamed_register(kind, content.into_owned());
-
-        if matches!(operator, Operator::Delete | Operator::Change) {
-            let byte_ranges = sel.byte_ranges(self[buf].text());
-            let start_point = sel.start_point();
-
-            if operator == Operator::Change {
-                self[buf].snapshot_cursor(start_point);
-                self[buf].snapshot(SnapshotFlags::empty());
-            }
-
-            let is_linewise_change =
-                operator == Operator::Change && matches!(sel, visual::Selection::Line { .. });
-            for range in &byte_ranges {
-                let deltas = if is_linewise_change {
-                    Deltas::new([Delta::new(range.clone(), "\n")])
-                } else {
-                    Deltas::delete(range.clone())
-                };
-                if let Err(err) = self.edit(view, &deltas) {
-                    set_error!(self, err);
-                    return;
-                }
-            }
-
-            let target_mode =
-                if operator == Operator::Change { Mode::Insert } else { Mode::Normal };
-            let (view, buf) = self.db.view_and_buffer_mut(view);
-            if operator == Operator::Delete {
-                buf.snapshot_cursor(start_point);
-                buf.snapshot(SnapshotFlags::empty());
-            }
-            let size = self.tree.view_size(view.id());
-            view.set_cursor_bytewise(
-                target_mode,
-                size,
-                buf,
-                buf.text().point_to_byte(start_point),
-                SetCursorFlags::empty(),
-            );
-            self.set_mode(target_mode);
-        } else {
-            let start_point = sel.start_point();
-            let (view, buf) = self.db.view_and_buffer_mut(view);
-            let size = self.tree.view_size(view.id());
-            view.set_cursor_bytewise(
-                Mode::Normal,
-                size,
-                buf,
-                buf.text().point_to_byte(start_point),
-                SetCursorFlags::empty(),
-            );
-            self.set_mode(Mode::Normal);
-        }
-    }
-
-    pub fn visual_yank(&mut self, selector: impl Selector<ViewId> + Copy) {
-        self.visual_op(Operator::Yank, selector);
-    }
-
-    pub fn visual_delete(&mut self, selector: impl Selector<ViewId> + Copy) {
-        self.visual_op(Operator::Delete, selector);
-    }
-
-    pub fn visual_change(&mut self, selector: impl Selector<ViewId> + Copy) {
-        self.visual_op(Operator::Change, selector);
     }
 
     pub fn register(&self, name: char) -> Option<&register::Register> {
