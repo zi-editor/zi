@@ -2,6 +2,9 @@ package zi:api;
 
 world plugin {
     import editor;
+    import lsp;
+    import language;
+    import options;
 
     export lifecycle;
     export dependency;
@@ -53,6 +56,23 @@ interface command {
     }
 }
 
+interface lsp {
+    record server {
+        command: string,
+        args: list<string>,
+    }
+
+    add-server: func(id: string, server: server);
+}
+
+interface language {
+    add: func(filetype: string, language-servers: list<string>) -> result<_, string>;
+}
+
+interface options {
+    set: func(key: string, value: string) -> result<_, string>;
+}
+
 interface editor {
     variant operator {
         delete,
@@ -92,15 +112,6 @@ interface editor {
     reload: func() -> result<_, string>;
     open-jump-list: func();
     open-file-explorer: func(path: string);
-    set-option: func(key: string, value: string) -> result<_, string>;
-
-    record language-server {
-        command: string,
-        args: list<string>,
-    }
-
-    add-language-server: func(id: string, server: language-server);
-    add-language: func(filetype: string, language-servers: list<string>) -> result<_, string>;
 
     enum direction {
         left,
