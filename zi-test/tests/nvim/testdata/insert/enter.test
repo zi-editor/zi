@@ -63,3 +63,15 @@ ox<ESC>
 def
 ----
 2Ohi<ESC>
+
+==== leaving insert after O above an indented line removes the indent
+  abc
+def
+----
+O<ESC>
+
+==== leaving insert after o below an indented line removes the indent
+  abc
+def
+----
+o<ESC>

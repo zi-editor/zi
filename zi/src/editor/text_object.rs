@@ -149,6 +149,10 @@ impl Editor {
             };
         }
 
+        if operator == Operator::Change && obj_kind.is_linewise() {
+            self.track_autoindent(view);
+        }
+
         match operator {
             Operator::Delete | Operator::Change => {}
             Operator::Yank => self.dispatch(event::DidYankText { buf, range }),
