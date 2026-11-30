@@ -4,13 +4,13 @@ use std::sync::mpsc::Receiver;
 
 use crossterm::cursor::SetCursorStyle;
 use crossterm::event::DisableMouseCapture;
-use crossterm::terminal::EnterAlternateScreen;
+use crossterm::terminal::{EnterAlternateScreen, LeaveAlternateScreen};
 use crossterm::{cursor, execute, terminal};
 use futures_util::Stream;
 use mimalloc::MiMalloc;
 use tui::{Backend, Terminal};
-use zi::Editor;
 use zi::input::Event;
+use zi::{Editor, Frontend};
 
 #[global_allocator]
 static GLOBAL: MiMalloc = MiMalloc;
@@ -32,43 +32,55 @@ impl<B: Backend<Error = io::Error> + io::Write> App<B> {
     }
 
     pub async fn run(
-        mut self,
+        self,
         editor: &mut Editor,
         events: impl Stream<Item = io::Result<Event>>,
         tasks: zi::Tasks,
     ) -> io::Result<()> {
-        editor
-            .run(events, tasks, |editor| {
-                // Cursor styling isn't really exposed through the ratatui API, so we just hack it here.
-                // Looks much less janky if we set the cursor before rendering.
-                let style = match editor.mode() {
-                    zi::Mode::Normal
-                    | zi::Mode::Visual
-                    | zi::Mode::VisualLine
-                    | zi::Mode::VisualBlock => SetCursorStyle::SteadyBlock,
-                    zi::Mode::Insert | zi::Mode::Command => SetCursorStyle::SteadyBar,
-                    zi::Mode::OperatorPending(..) | zi::Mode::ReplacePending => {
-                        SetCursorStyle::SteadyUnderScore
-                    }
-                };
-                execute!(self.term.backend_mut(), cursor::Show, style)?;
-
-                self.render(editor)
-            })
-            .await
-    }
-
-    #[tracing::instrument(skip_all, level = "debug")]
-    fn render(&mut self, editor: &mut Editor) -> io::Result<()> {
-        self.term.draw(|frame| editor.render(frame))?;
-        Ok(())
+        editor.run(events, tasks, self).await
     }
 }
 
-impl<W: Backend + io::Write> Drop for App<W> {
-    fn drop(&mut self) {
-        _ = execute!(self.term.backend_mut(), crossterm::terminal::LeaveAlternateScreen);
+impl<B: Backend + io::Write> App<B> {
+    fn restore(&mut self) {
+        _ = execute!(
+            self.term.backend_mut(),
+            LeaveAlternateScreen,
+            SetCursorStyle::DefaultUserShape,
+            cursor::Show
+        );
         _ = terminal::disable_raw_mode();
+    }
+}
+
+impl<B: Backend<Error = io::Error> + io::Write> Frontend for App<B> {
+    #[tracing::instrument(skip_all, level = "debug")]
+    fn render(&mut self, editor: &mut Editor) -> io::Result<()> {
+        // Cursor styling isn't really exposed through the ratatui API, so we just hack it here.
+        // Looks much less janky if we set the cursor before rendering.
+        let style = match editor.mode() {
+            zi::Mode::Normal | zi::Mode::Visual | zi::Mode::VisualLine | zi::Mode::VisualBlock => {
+                SetCursorStyle::SteadyBlock
+            }
+            zi::Mode::Insert | zi::Mode::Command => SetCursorStyle::SteadyBar,
+            zi::Mode::OperatorPending(..) | zi::Mode::ReplacePending => {
+                SetCursorStyle::SteadyUnderScore
+            }
+        };
+        execute!(self.term.backend_mut(), cursor::Show, style)?;
+
+        self.term.draw(|frame| editor.render(frame))?;
+        Ok(())
+    }
+
+    fn stop(&mut self) {
+        self.restore();
+    }
+}
+
+impl<B: Backend + io::Write> Drop for App<B> {
+    fn drop(&mut self) {
+        self.restore();
 
         if let Ok((panic, backtrace)) = self.panic_rx.try_recv() {
             use std::io::Write as _;

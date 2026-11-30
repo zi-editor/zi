@@ -137,6 +137,24 @@ pub trait Backend: Send + Sync + 'static {
     fn new_syntax(&mut self, ft: FileType) -> io::Result<Option<Box<dyn Syntax>>>;
 }
 
+pub trait Frontend {
+    fn render(&mut self, editor: &mut Editor) -> io::Result<()>;
+
+    fn stop(&mut self) {}
+}
+
+impl<F: FnMut(&mut Editor) -> io::Result<()>> Frontend for F {
+    fn render(&mut self, editor: &mut Editor) -> io::Result<()> {
+        self(editor)
+    }
+}
+
+impl Frontend for () {
+    fn render(&mut self, _editor: &mut Editor) -> io::Result<()> {
+        Ok(())
+    }
+}
+
 pub struct Editor {
     pub(crate) db: Db,
     active_language_services: HashMap<LanguageServiceId, LanguageServiceInstance>,
@@ -161,7 +179,7 @@ pub struct Editor {
     status_error: Option<String>,
     command_handlers: HashMap<Word, Handler>,
     // plugins: Plugins,
-    notify_quit: Notify,
+    notify_quit: Arc<Notify>,
     backend: Box<dyn Backend>,
     plugin_managers: BTreeMap<&'static str, Arc<dyn PluginManager + Send + Sync>>,
     clipboard: Result<Clipboard, Arc<arboard::Error>>,
@@ -314,6 +332,7 @@ struct Request {
 pub struct Client {
     requests_tx: Sender<Request>,
     callbacks_tx: CallbacksSender,
+    notify_quit: Arc<Notify>,
 }
 
 impl Client {
@@ -335,6 +354,10 @@ impl Client {
         fut: impl Future<Output = Result<()>> + Send + 'static,
     ) {
         self.with(move |editor| editor.spawn(desc, fut)).await;
+    }
+
+    pub fn quit(&self) {
+        self.notify_quit.notify_one();
     }
 
     /// Send a callback to the editor to be executed.
@@ -462,7 +485,11 @@ impl Editor {
     }
 
     pub fn client(&self) -> Client {
-        Client { requests_tx: self.requests_tx.clone(), callbacks_tx: self.callbacks_tx.clone() }
+        Client {
+            requests_tx: self.requests_tx.clone(),
+            callbacks_tx: self.callbacks_tx.clone(),
+            notify_quit: Arc::clone(&self.notify_quit),
+        }
     }
 
     pub fn size(&self) -> Size {
@@ -589,16 +616,25 @@ impl Editor {
     }
 
     async fn shutdown(&mut self) {
-        for mut server in mem::take(&mut self.active_language_services).into_values() {
-            // TODO shutdown concurrently
-            if let Err(err) = server.shutdown().await {
-                tracing::error!(error = &*err, "language server shutdown failed");
-            }
+        const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(1);
 
-            if let Err(err) = server.wait().await {
-                tracing::error!(error = &*err, "language server wait failed: {err}");
-            }
-        }
+        let shutdowns = mem::take(&mut self.active_language_services).into_iter().map(
+            |(service_id, mut server)| async move {
+                match tokio::time::timeout(SHUTDOWN_TIMEOUT, server.shutdown()).await {
+                    Ok(Ok(())) => {}
+                    Ok(Err(err)) => {
+                        tracing::error!(%service_id, error = &*err, "language server shutdown failed");
+                    }
+                    Err(_) => tracing::warn!(%service_id, "language server shutdown timed out"),
+                }
+
+                if let Err(err) = server.wait().await {
+                    tracing::error!(%service_id, error = &*err, "language server wait failed");
+                }
+            },
+        );
+
+        futures_util::future::join_all(shutdowns).await;
     }
 
     fn should_quit(&self) -> bool {
@@ -663,18 +699,30 @@ impl Editor {
 
     #[doc(hidden)]
     pub async fn test_run(mut self, tasks: Tasks) -> io::Result<()> {
-        self.run(futures_util::stream::empty(), tasks, |_| Ok(())).await
+        self.run(futures_util::stream::empty(), tasks, ()).await
     }
 
     pub async fn run(
         &mut self,
         events: impl Stream<Item = io::Result<Event>>,
+        tasks: Tasks,
+        mut frontend: impl Frontend,
+    ) -> io::Result<()> {
+        let res = self.event_loop(events, tasks, &mut frontend).await;
+        frontend.stop();
+        self.shutdown().await;
+        res
+    }
+
+    async fn event_loop(
+        &mut self,
+        events: impl Stream<Item = io::Result<Event>>,
         Tasks { requests, callbacks, notify_redraw }: Tasks,
-        mut render: impl FnMut(&mut Self) -> io::Result<()>,
+        frontend: &mut impl Frontend,
     ) -> io::Result<()> {
         Self::subscribe_async_hooks().await;
 
-        render(self)?;
+        frontend.render(self)?;
 
         let mut plugin_manager_handles = self
             .plugin_managers
@@ -709,10 +757,8 @@ impl Editor {
                 break;
             }
 
-            render(self)?;
+            frontend.render(self)?;
         }
-
-        self.shutdown().await;
 
         Ok(())
     }
