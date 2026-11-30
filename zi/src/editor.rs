@@ -30,14 +30,13 @@ pub mod visual;
 
 use std::any::Any;
 use std::collections::{BTreeMap, HashMap};
-use std::fs::File;
 use std::future::Future;
 use std::ops::{self, Index, IndexMut};
 use std::path::{Path, PathBuf};
 use std::pin::{Pin, pin};
 use std::sync::{Arc, OnceLock, Weak};
 use std::task::{Context, Poll};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use std::{cmp, fmt, io, mem};
 
 use anyhow::{anyhow, bail};
@@ -56,11 +55,10 @@ use zi_text::{ReadonlyText, Rope, Text};
 
 use self::config::Settings;
 use self::count::Count;
-use self::db::{BufferQueries as _, Db};
+use self::db::Db;
 use self::diagnostics::BufferDiagnostics;
 use self::dot::Dot;
 pub use self::errors::EditError;
-use self::file_io::{OpenFile, OpenPlan};
 use self::input::PendingFind;
 use self::register::Registers;
 pub use self::register::{Register, RegisterKind};
@@ -69,8 +67,7 @@ use self::search::SearchState;
 use self::state::State;
 use crate::buffer::picker::{BufferPicker, BufferPickerEntry, DynamicHandler, Picker};
 use crate::buffer::{
-    self as buffer, Buffer, BufferFlags, ExplorerBuffer, Injector, PickerBuffer, SnapshotFlags,
-    TextBuffer,
+    self as buffer, Buffer, ExplorerBuffer, Injector, PickerBuffer, SnapshotFlags, TextBuffer,
 };
 use crate::command::{self, Command, CommandKind, Handler, Word};
 use crate::completion::Completion;
@@ -496,101 +493,6 @@ impl Editor {
         self.tree.size()
     }
 
-    fn check_open(path: &mut PathBuf, open_flags: OpenFlags) -> io::Result<()> {
-        use std::io::Read;
-
-        if path.exists() && !path.is_file() {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "not a file"));
-        }
-
-        if !path.exists() && open_flags.contains(OpenFlags::READONLY) {
-            return Err(io::Error::new(io::ErrorKind::NotFound, "file not found"));
-        }
-
-        if path.exists() {
-            // Try ensure that the file does not contains non-utf8 data.
-            let mut buf = [0u8; 1024];
-            let n = File::open(path.as_path())?.read(&mut buf)?;
-            match content_inspector::inspect(&buf[..n]) {
-                content_inspector::ContentType::UTF_8
-                | content_inspector::ContentType::UTF_8_BOM => {}
-                content_inspector::ContentType::BINARY
-                | content_inspector::ContentType::UTF_16LE
-                | content_inspector::ContentType::UTF_16BE
-                | content_inspector::ContentType::UTF_32LE
-                | content_inspector::ContentType::UTF_32BE => {
-                    return Err(io::Error::new(io::ErrorKind::InvalidData, "non-utf8 data"));
-                }
-            }
-
-            *path = path.canonicalize()?;
-        }
-
-        Ok(())
-    }
-
-    fn buffer_at_path(&self, path: &Path) -> Option<BufferId> {
-        self.db.buffers.by_path(&Some(path.to_path_buf())).next().map(|b| b.id())
-    }
-
-    pub fn open(
-        &mut self,
-        path: impl AsRef<Path>,
-        open_flags: OpenFlags,
-    ) -> io::Result<impl Future<Output = Result<BufferId>> + 'static> {
-        let theme = self.theme();
-        let mut path = path.as_ref().to_path_buf();
-        Self::check_open(&mut path, open_flags)?;
-
-        let ft = FileType::detect(&path);
-        let syntax = self.backend.new_syntax(ft)?;
-
-        let plan = self.plan_open(&path, open_flags);
-        let client = self.client();
-        Ok(async move {
-            let start = Instant::now();
-            let buf = match plan {
-                OpenPlan::Reuse(buf) => buf,
-                OpenPlan::Load { replace } => {
-                    let file = OpenFile { path: path.clone(), ft, syntax, theme };
-                    file.load(&client, replace, open_flags).await?
-                }
-            };
-            client.with(move |editor| editor.finish_open(buf, ft, open_flags)).await?;
-            tracing::debug!(?path, %ft, time = ?start.elapsed(), "opened buffer");
-            Ok(buf)
-        })
-    }
-
-    fn plan_open(&self, path: &Path, flags: OpenFlags) -> OpenPlan {
-        let Some(buf) = self.buffer_at_path(path) else {
-            return OpenPlan::Load { replace: None };
-        };
-
-        // Reopen readonly buffers in place when the caller requests a writable one.
-        if *self[buf].settings().readonly.read() && !flags.contains(OpenFlags::READONLY)
-            || flags.contains(OpenFlags::FORCE)
-        {
-            OpenPlan::Load { replace: Some(buf) }
-        } else {
-            OpenPlan::Reuse(buf)
-        }
-    }
-
-    fn finish_open(&mut self, buf: BufferId, ft: FileType, flags: OpenFlags) -> Result<()> {
-        if !self.has_buffer(buf) {
-            bail!("buffer {buf:?} was removed while it was opening");
-        }
-        if !flags.contains(OpenFlags::BACKGROUND) {
-            self.set_buffer(Active, buf);
-        }
-        if flags.contains(OpenFlags::SPAWN_LANGUAGE_SERVICES) {
-            self.spawn_language_services_for_ft(ft)?;
-        }
-        self.dispatch(event::DidOpenBuffer { buf });
-        Ok(())
-    }
-
     pub fn register_command(&mut self, handler: Handler) -> Option<Handler> {
         self.command_handlers.insert(handler.name(), handler)
     }
@@ -882,73 +784,6 @@ impl Editor {
 
     pub fn theme(&self) -> Setting<Theme> {
         self.settings().theme.share()
-    }
-
-    // Manual `impl Future` as we don't want to capture the `'self`
-    pub fn save(
-        &mut self,
-        selector: impl Selector<BufferId>,
-        save_flags: SaveFlags,
-    ) -> impl Future<Output = crate::Result<()>> + Send + 'static {
-        let buf = selector.select(self);
-
-        let buffer = &self[buf];
-        let readonly = *buffer.settings().readonly.read();
-        let flags = buffer.flags();
-        let url = buffer.url().clone();
-        let path = buffer.file_path();
-        self[buf].snapshot(SnapshotFlags::empty());
-
-        let client = self.client();
-        async move {
-            if readonly {
-                assert!(!flags.contains(BufferFlags::DIRTY), "readonly buffer should not be dirty");
-                return Err(
-                    io::Error::new(io::ErrorKind::PermissionDenied, "buffer is readonly").into()
-                );
-            }
-
-            let Some(path) = path else {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    format!("buffer `{url}` is not backed by a file"),
-                )
-                .into());
-            };
-
-            let span = tracing::info_span!("save", ?path);
-            let _guard = span.enter();
-
-            event::dispatch_async(&client, event::WillSaveBuffer { buf }).await?;
-
-            // Need to refetch flags as the hooks may have updated them
-            let (flags, text) = client
-                .with(move |editor| {
-                    let buf = editor.db.buffers.get(buf)?;
-                    Some((buf.flags(), dyn_clone::clone_box(buf.text())))
-                })
-                .await
-                .ok_or_else(|| anyhow!("buffer `{url}` was removed before it was saved"))?;
-
-            if !flags.contains(BufferFlags::DIRTY) && !save_flags.contains(SaveFlags::FORCE) {
-                tracing::debug!("buffer is not dirty, skipping write");
-                return Ok(());
-            }
-
-            file_io::write_buffer(&path, &*text).await?;
-
-            tracing::debug!("buffer written to disk");
-
-            client
-                .with(move |editor| {
-                    if let Some(b) = editor.db.buffers.get_mut(buf) {
-                        b.buffer.flushed();
-                        editor.dispatch(event::DidSaveBuffer { buf });
-                    }
-                })
-                .await;
-            Ok(())
-        }
     }
 
     pub(crate) fn spawn(
