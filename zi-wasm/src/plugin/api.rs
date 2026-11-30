@@ -136,7 +136,7 @@ impl api::editor::HostView for HostState {
                 editor.split(view, direction, zi::Constraint::Fill(1))
             })
             .await?;
-        Ok(self.push_view(new))
+        self.push(new)
     }
 
     async fn set_buffer(
@@ -144,7 +144,7 @@ impl api::editor::HostView for HostState {
         view: Resource<api::editor::View>,
         buf: Resource<api::editor::Buffer>,
     ) -> wasmtime::Result<()> {
-        let buf = self.buffer_id(&buf)?;
+        let buf = self.get(&buf)?;
         self.with_view(&view, move |editor, view| {
             if editor.has_buffer(buf) {
                 editor.set_buffer(view, buf);
@@ -281,7 +281,7 @@ impl api::editor::Host for HostState {
             .client()
             .with(|editor| editor.buffers().map(zi::buffer::Buffer::id).collect::<Vec<_>>())
             .await;
-        Ok(bufs.into_iter().map(|buf| self.push(buf)).collect())
+        bufs.into_iter().map(|buf| self.push(buf)).collect()
     }
 
     async fn create_buffer(
@@ -319,9 +319,125 @@ impl api::lsp::Host for HostState {
         Ok(())
     }
 
-    async fn get_services(&mut self) -> wasmtime::Result<Vec<api::lsp::LanguageServiceStatus>> {
-        let services = self.client().with(|editor| editor.language_services()).await;
-        Ok(services.into_iter().map(Into::into).collect())
+    async fn get_services(&mut self) -> wasmtime::Result<Vec<Resource<api::lsp::LanguageService>>> {
+        let ids = self
+            .client()
+            .with(|editor| {
+                editor.language_services().into_iter().map(|status| status.id).collect::<Vec<_>>()
+            })
+            .await;
+        ids.into_iter().map(|id| self.push(id)).collect()
+    }
+}
+
+/// What the service reported when it initialized, if it has.
+fn details(state: zi::LanguageServiceState) -> Option<zi::ServiceDetails> {
+    match state {
+        zi::LanguageServiceState::Running(details) | zi::LanguageServiceState::Exited(details) => {
+            Some(details)
+        }
+        zi::LanguageServiceState::Starting
+        | zi::LanguageServiceState::Failed(_)
+        | zi::LanguageServiceState::NotStarted
+        | zi::LanguageServiceState::Undefined => None,
+    }
+}
+
+impl api::lsp::HostLanguageService for HostState {
+    async fn get_id(
+        &mut self,
+        res: Resource<api::lsp::LanguageService>,
+    ) -> wasmtime::Result<String> {
+        self.with_language_service(&res, |status| status.id.to_string()).await
+    }
+
+    async fn get_state(
+        &mut self,
+        res: Resource<api::lsp::LanguageService>,
+    ) -> wasmtime::Result<api::lsp::ServiceState> {
+        self.with_language_service(&res, |status| (&status.state).into()).await
+    }
+
+    async fn get_error(
+        &mut self,
+        res: Resource<api::lsp::LanguageService>,
+    ) -> wasmtime::Result<Option<String>> {
+        self.with_language_service(&res, |status| match status.state {
+            zi::LanguageServiceState::Failed(err) => Some(err),
+            zi::LanguageServiceState::Running(_)
+            | zi::LanguageServiceState::Exited(_)
+            | zi::LanguageServiceState::Starting
+            | zi::LanguageServiceState::NotStarted
+            | zi::LanguageServiceState::Undefined => None,
+        })
+        .await
+    }
+
+    async fn get_command(
+        &mut self,
+        res: Resource<api::lsp::LanguageService>,
+    ) -> wasmtime::Result<Option<api::lsp::Server>> {
+        self.with_language_service(&res, |status| status.command.map(Into::into)).await
+    }
+
+    async fn get_filetypes(
+        &mut self,
+        res: Resource<api::lsp::LanguageService>,
+    ) -> wasmtime::Result<Vec<String>> {
+        self.with_language_service(&res, |status| {
+            status.filetypes.iter().map(ToString::to_string).collect()
+        })
+        .await
+    }
+
+    async fn get_server_info(
+        &mut self,
+        res: Resource<api::lsp::LanguageService>,
+    ) -> wasmtime::Result<Option<api::lsp::ServerInfo>> {
+        self.with_language_service(&res, |status| {
+            details(status.state)?.server_info.map(Into::into)
+        })
+        .await
+    }
+
+    async fn get_pid(
+        &mut self,
+        res: Resource<api::lsp::LanguageService>,
+    ) -> wasmtime::Result<Option<u32>> {
+        self.with_language_service(&res, |status| details(status.state)?.process_id).await
+    }
+
+    async fn get_root(
+        &mut self,
+        res: Resource<api::lsp::LanguageService>,
+    ) -> wasmtime::Result<Option<String>> {
+        self.with_language_service(&res, |status| {
+            Some(details(status.state)?.root.to_string_lossy().into_owned())
+        })
+        .await
+    }
+
+    async fn get_position_encoding(
+        &mut self,
+        res: Resource<api::lsp::LanguageService>,
+    ) -> wasmtime::Result<Option<api::lsp::PositionEncoding>> {
+        self.with_language_service(&res, |status| {
+            details(status.state)?.position_encoding.map(Into::into)
+        })
+        .await
+    }
+
+    async fn get_capabilities(
+        &mut self,
+        res: Resource<api::lsp::LanguageService>,
+    ) -> wasmtime::Result<Option<api::lsp::Capabilities>> {
+        self.with_language_service(&res, |status| Some(details(status.state)?.capabilities.into()))
+            .await
+    }
+
+    #[expect(clippy::unused_async_trait_impl, reason = "keep resource removal deferred until poll")]
+    async fn drop(&mut self, res: Resource<api::lsp::LanguageService>) -> wasmtime::Result<()> {
+        self.delete(res)
     }
 }
 

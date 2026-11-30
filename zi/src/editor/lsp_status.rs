@@ -22,7 +22,8 @@ impl Editor {
             .collect()
     }
 
-    fn language_service_status(&self, id: LanguageServiceId) -> LanguageServiceStatus {
+    /// The state of the language service `id`, which need not be defined or used.
+    pub fn language_service_status(&self, id: LanguageServiceId) -> LanguageServiceStatus {
         let state = if let Some(instance) = self.active_language_services.get(&id) {
             let details = self.service_details(id, instance);
             if instance.is_running() {
@@ -30,18 +31,17 @@ impl Editor {
             } else {
                 LanguageServiceState::Exited(details)
             }
-        } else if self
-            .starting_language_services
-            .get(&id)
-            .is_some_and(|starting| starting.strong_count() > 0)
-        {
-            LanguageServiceState::Starting
-        } else if let Some(err) = self.failed_language_services.get(&id) {
-            LanguageServiceState::Failed(err.clone())
-        } else if self.language_config.has_language_service(id) {
-            LanguageServiceState::NotStarted
         } else {
-            LanguageServiceState::Undefined
+            match self.language_service_startups.get(&id) {
+                Some(LanguageServiceStartup::Starting) => LanguageServiceState::Starting,
+                Some(LanguageServiceStartup::Failed(err)) => {
+                    LanguageServiceState::Failed(err.clone())
+                }
+                None if self.language_config.has_language_service(id) => {
+                    LanguageServiceState::NotStarted
+                }
+                None => LanguageServiceState::Undefined,
+            }
         };
 
         LanguageServiceStatus {

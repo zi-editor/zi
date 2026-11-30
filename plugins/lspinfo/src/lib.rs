@@ -7,8 +7,7 @@ use api::dependency;
 use api::lifecycle::{self, InitializeResult};
 use bindings::zi::api::editor::{self, Direction};
 use bindings::zi::api::lsp::{
-    self, LanguageServiceCapabilities, LanguageServiceDetails, LanguageServiceState,
-    LanguageServiceStatus, PositionEncoding, ServerInfo,
+    self, Capabilities, LanguageService, PositionEncoding, ServerInfo, ServiceState,
 };
 
 use self::bindings::exports::zi::api;
@@ -77,22 +76,20 @@ fn report() -> Result<String, fmt::Error> {
 
 fn write_service(
     out: &mut String,
-    service: &LanguageServiceStatus,
+    service: &LanguageService,
     buffers: &[(String, String)],
 ) -> fmt::Result {
-    let LanguageServiceStatus { id, state, command, filetypes } = service;
-
-    let (state_name, details) = match state {
-        LanguageServiceState::Running(details) => ("running", Some(details)),
-        LanguageServiceState::Exited(details) => ("exited", Some(details)),
-        LanguageServiceState::Starting => ("starting", None),
-        LanguageServiceState::Failed(_) => ("failed to start", None),
-        LanguageServiceState::NotStarted => ("not started", None),
-        LanguageServiceState::Undefined => ("not defined", None),
+    let state = match service.get_state() {
+        ServiceState::Running => "running",
+        ServiceState::Exited => "exited",
+        ServiceState::Starting => "starting",
+        ServiceState::Failed => "failed to start",
+        ServiceState::NotStarted => "not started",
+        ServiceState::Undefined => "not defined",
     };
-    writeln!(out, "{id}: {state_name}")?;
+    writeln!(out, "{}: {state}", service.get_id())?;
 
-    if let Some(command) = command {
+    if let Some(command) = service.get_command() {
         write!(out, "  command: {}", command.command)?;
         for arg in &command.args {
             write!(out, " {arg}")?;
@@ -100,30 +97,28 @@ fn write_service(
         writeln!(out)?;
     }
 
-    if let LanguageServiceState::Failed(err) = state {
+    if let Some(err) = service.get_error() {
         writeln!(out, "  error: {err}")?;
     }
 
+    let filetypes = service.get_filetypes();
     writeln!(out, "  filetypes: {}", filetypes.join(" "))?;
 
-    let Some(details) = details else { return Ok(()) };
-    let LanguageServiceDetails { server_info, pid, root, position_encoding, capabilities } =
-        details;
-
-    if let Some(ServerInfo { name, version }) = server_info {
+    if let Some(ServerInfo { name, version }) = service.get_server_info() {
         match version {
             Some(version) => writeln!(out, "  server: {name} {version}")?,
             None => writeln!(out, "  server: {name}")?,
         }
     }
 
-    if let Some(pid) = pid {
+    if let Some(pid) = service.get_pid() {
         writeln!(out, "  pid: {pid}")?;
     }
 
+    let Some(root) = service.get_root() else { return Ok(()) };
     writeln!(out, "  root: {root}")?;
 
-    if let Some(encoding) = position_encoding {
+    if let Some(encoding) = service.get_position_encoding() {
         let encoding = match encoding {
             PositionEncoding::Utf8 => "utf-8",
             PositionEncoding::Utf16 => "utf-16",
@@ -131,22 +126,24 @@ fn write_service(
         writeln!(out, "  position encoding: {encoding}")?;
     }
 
-    let capabilities = [
-        (LanguageServiceCapabilities::DEFINITION, "definition"),
-        (LanguageServiceCapabilities::DECLARATION, "declaration"),
-        (LanguageServiceCapabilities::IMPLEMENTATION, "implementation"),
-        (LanguageServiceCapabilities::TYPE_DEFINITION, "type definition"),
-        (LanguageServiceCapabilities::REFERENCES, "references"),
-        (LanguageServiceCapabilities::COMPLETION, "completion"),
-        (LanguageServiceCapabilities::DIAGNOSTICS, "diagnostics"),
-        (LanguageServiceCapabilities::SEMANTIC_TOKENS, "semantic tokens"),
-        (LanguageServiceCapabilities::FORMATTING, "formatting"),
-    ]
-    .into_iter()
-    .filter(|&(flag, _)| capabilities.contains(flag))
-    .map(|(_, name)| name)
-    .collect::<Vec<_>>();
-    writeln!(out, "  capabilities: {}", capabilities.join(", "))?;
+    if let Some(capabilities) = service.get_capabilities() {
+        let capabilities = [
+            (Capabilities::DEFINITION, "definition"),
+            (Capabilities::DECLARATION, "declaration"),
+            (Capabilities::IMPLEMENTATION, "implementation"),
+            (Capabilities::TYPE_DEFINITION, "type definition"),
+            (Capabilities::REFERENCES, "references"),
+            (Capabilities::COMPLETION, "completion"),
+            (Capabilities::DIAGNOSTICS, "diagnostics"),
+            (Capabilities::SEMANTIC_TOKENS, "semantic tokens"),
+            (Capabilities::FORMATTING, "formatting"),
+        ]
+        .into_iter()
+        .filter(|&(flag, _)| capabilities.contains(flag))
+        .map(|(_, name)| name)
+        .collect::<Vec<_>>();
+        writeln!(out, "  capabilities: {}", capabilities.join(", "))?;
+    }
 
     writeln!(out, "  buffers:")?;
     for (_, path) in buffers.iter().filter(|(ft, _)| filetypes.contains(ft)) {

@@ -1,7 +1,6 @@
 use std::fmt;
 use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::bail;
@@ -210,10 +209,8 @@ impl Editor {
                 continue;
             }
 
-            if self
-                .starting_language_services
-                .get(&service_id)
-                .is_some_and(|starting| starting.strong_count() > 0)
+            if let Some(LanguageServiceStartup::Starting) =
+                self.language_service_startups.get(&service_id)
             {
                 continue;
             }
@@ -229,37 +226,29 @@ impl Editor {
             let (service, fut) = match service_config.spawn(&root_path, client) {
                 Ok(spawned) => spawned,
                 Err(err) => {
-                    self.failed_language_services.insert(service_id, error_chain(&err));
+                    self.language_service_startups
+                        .insert(service_id, LanguageServiceStartup::Failed(error_chain(&err)));
                     return Err(err);
                 }
             };
             let handle = tokio::spawn(fut);
             let mut service = LanguageServiceInstance::new(service, handle);
+            self.language_service_startups.insert(service_id, LanguageServiceStartup::Starting);
 
-            // Dropped with the init future, so a failed or timed out start allows a retry.
-            let starting = Arc::new(());
-            self.starting_language_services.insert(service_id, Arc::downgrade(&starting));
-
-            let timeout = Duration::from_secs(30);
             callback_with_timeout(
                 &self.callbacks_tx,
                 format!("initializing language service `{service_id}`"),
-                // Outlives the inner timeout so the callback below sees and records the failure.
-                timeout + Duration::from_secs(1),
+                Duration::from_secs(30),
                 async move {
-                    let init = service.initialize(lstypes::InitializeParams {
-                        process_id: std::process::id(),
-                        workspace_folders: vec![workspace_root],
-                    });
-                    let res = match tokio::time::timeout(timeout, init).await {
-                        Ok(res) => res.map(|()| service),
-                        Err(_) => Err(anyhow::anyhow!(
-                            "initializing language service `{service_id}` timed out after {timeout:?}"
-                        )),
-                    };
-                    Ok((res, starting))
+                    service
+                        .initialize(lstypes::InitializeParams {
+                            process_id: std::process::id(),
+                            workspace_folders: vec![workspace_root],
+                        })
+                        .await?;
+                    Ok(service)
                 },
-                move |editor, (res, _starting)| {
+                move |editor, res| {
                     let res = res.and_then(|mut service| {
                         service.initialized()?;
                         Ok(service)
@@ -267,11 +256,14 @@ impl Editor {
                     let service = match res {
                         Ok(service) => service,
                         Err(err) => {
-                            editor.failed_language_services.insert(service_id, error_chain(&err));
+                            editor.language_service_startups.insert(
+                                service_id,
+                                LanguageServiceStartup::Failed(error_chain(&err)),
+                            );
                             return Err(err);
                         }
                     };
-                    editor.failed_language_services.remove(&service_id);
+                    editor.language_service_startups.remove(&service_id);
                     tracing::info!(%service_id, "language service initialized");
 
                     assert!(
@@ -502,6 +494,13 @@ impl Editor {
             Ok(())
         }
     }
+}
+
+pub(super) enum LanguageServiceStartup {
+    /// Spawned and waiting for `initialize` to return.
+    Starting,
+    /// The last start failed, with this error.
+    Failed(String),
 }
 
 /// `err` and its causes, skipping a cause whose message already ends the text before it.

@@ -119,56 +119,48 @@ impl From<command::CommandFlags> for zi::command::CommandFlags {
     }
 }
 
-impl From<zi::LanguageServiceStatus> for api::lsp::LanguageServiceStatus {
-    fn from(status: zi::LanguageServiceStatus) -> Self {
-        let zi::LanguageServiceStatus { id, state, command, filetypes } = status;
-        Self {
-            id: id.to_string(),
-            state: state.into(),
-            command: command.map(|zi::ServiceCommand { program, args }| api::lsp::Server {
-                command: program.to_string_lossy().into_owned(),
-                args: args.iter().map(|arg| arg.to_string_lossy().into_owned()).collect(),
-            }),
-            filetypes: filetypes.iter().map(ToString::to_string).collect(),
-        }
-    }
-}
-
-impl From<zi::LanguageServiceState> for api::lsp::LanguageServiceState {
-    fn from(state: zi::LanguageServiceState) -> Self {
+impl From<&zi::LanguageServiceState> for api::lsp::ServiceState {
+    fn from(state: &zi::LanguageServiceState) -> Self {
         match state {
-            zi::LanguageServiceState::Running(details) => Self::Running(details.into()),
-            zi::LanguageServiceState::Exited(details) => Self::Exited(details.into()),
+            zi::LanguageServiceState::Running(_) => Self::Running,
+            zi::LanguageServiceState::Exited(_) => Self::Exited,
             zi::LanguageServiceState::Starting => Self::Starting,
-            zi::LanguageServiceState::Failed(err) => Self::Failed(err),
+            zi::LanguageServiceState::Failed(_) => Self::Failed,
             zi::LanguageServiceState::NotStarted => Self::NotStarted,
             zi::LanguageServiceState::Undefined => Self::Undefined,
         }
     }
 }
 
-impl From<zi::ServiceDetails> for api::lsp::LanguageServiceDetails {
-    fn from(details: zi::ServiceDetails) -> Self {
-        let zi::ServiceDetails { server_info, process_id, root, position_encoding, capabilities } =
-            details;
+impl From<zi::ServiceCommand> for api::lsp::Server {
+    fn from(command: zi::ServiceCommand) -> Self {
+        let zi::ServiceCommand { program, args } = command;
         Self {
-            server_info: server_info.map(|zi::lstypes::ServerInfo { name, version }| {
-                api::lsp::ServerInfo { name, version }
-            }),
-            pid: process_id,
-            root: root.to_string_lossy().into_owned(),
-            position_encoding: position_encoding.map(|encoding| match encoding {
-                zi::lstypes::PositionEncoding::Utf8 => api::lsp::PositionEncoding::Utf8,
-                zi::lstypes::PositionEncoding::Utf16 => api::lsp::PositionEncoding::Utf16,
-            }),
-            capabilities: capabilities.into(),
+            command: program.to_string_lossy().into_owned(),
+            args: args.iter().map(|arg| arg.to_string_lossy().into_owned()).collect(),
         }
     }
 }
 
-impl From<zi::ServiceCapabilities> for api::lsp::LanguageServiceCapabilities {
+impl From<zi::lstypes::ServerInfo> for api::lsp::ServerInfo {
+    fn from(info: zi::lstypes::ServerInfo) -> Self {
+        let zi::lstypes::ServerInfo { name, version } = info;
+        Self { name, version }
+    }
+}
+
+impl From<zi::lstypes::PositionEncoding> for api::lsp::PositionEncoding {
+    fn from(encoding: zi::lstypes::PositionEncoding) -> Self {
+        match encoding {
+            zi::lstypes::PositionEncoding::Utf8 => Self::Utf8,
+            zi::lstypes::PositionEncoding::Utf16 => Self::Utf16,
+        }
+    }
+}
+
+impl From<zi::ServiceCapabilities> for api::lsp::Capabilities {
     fn from(caps: zi::ServiceCapabilities) -> Self {
-        use api::lsp::LanguageServiceCapabilities as Wit;
+        use api::lsp::Capabilities as Wit;
         use zi::ServiceCapabilities as Zi;
 
         let mut out = Wit::empty();

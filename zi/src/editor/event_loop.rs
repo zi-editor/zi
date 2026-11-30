@@ -83,20 +83,21 @@ pub(super) fn callback<R: Send + 'static>(
     fut: impl Future<Output = Result<R, Error>> + Send + 'static,
     f: impl FnOnce(&mut Editor, R) -> Result<(), Error> + Send + 'static,
 ) {
-    callback_with_timeout(tx, desc, Duration::from_secs(3), fut, f);
+    callback_with_timeout(tx, desc, Duration::from_secs(3), fut, |editor, res| f(editor, res?));
 }
 
+/// Run `fut`, then `f` on the editor with its result, or with an error if it timed out.
 pub(super) fn callback_with_timeout<R: Send + 'static>(
     tx: &CallbacksSender,
     desc: impl fmt::Display + Send + 'static,
     timeout: Duration,
     fut: impl Future<Output = Result<R, Error>> + Send + 'static,
-    f: impl FnOnce(&mut Editor, R) -> Result<(), Error> + Send + 'static,
+    f: impl FnOnce(&mut Editor, Result<R, Error>) -> Result<(), Error> + Send + 'static,
 ) {
     tx.send(Box::pin(async move {
-        let res = tokio::time::timeout(timeout, fut).await.map_err(
-            |_: tokio::time::error::Elapsed| anyhow!("{desc} timed out after {timeout:?}"),
-        )??;
+        let res = tokio::time::timeout(timeout, fut).await.unwrap_or_else(
+            |_: tokio::time::error::Elapsed| Err(anyhow!("{desc} timed out after {timeout:?}")),
+        );
 
         Ok(Box::new(move |editor: &mut Editor| f(editor, res))
             as Box<dyn FnOnce(&mut Editor) -> Result<(), Error> + Send>)

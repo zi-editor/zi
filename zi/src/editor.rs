@@ -17,6 +17,7 @@ mod input;
 mod insert;
 mod jumps;
 mod lsp_requests;
+use self::lsp_requests::LanguageServiceStartup;
 mod lsp_status;
 mod marks;
 mod operator_target;
@@ -34,7 +35,7 @@ pub mod visual;
 use std::collections::{BTreeMap, HashMap};
 use std::ops::{self, Index, IndexMut};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock, Weak};
+use std::sync::{Arc, OnceLock};
 use std::{cmp, fmt, io};
 
 use anyhow::bail;
@@ -172,10 +173,8 @@ pub struct Editor {
     state: State,
     keymap: Keymap,
     active_language_services_by_ft: HashMap<FileType, Vec<LanguageServiceId>>,
-    /// Services whose `initialize` is in flight; an entry is stale once its init future is gone.
-    starting_language_services: HashMap<LanguageServiceId, Weak<()>>,
-    /// Why each service's last start failed, until it next starts.
-    failed_language_services: HashMap<LanguageServiceId, String>,
+    /// Services that are starting, or whose last start failed.
+    language_service_startups: HashMap<LanguageServiceId, LanguageServiceStartup>,
     callbacks_tx: CallbacksSender,
     requests_tx: tokio::sync::mpsc::Sender<Request>,
     tree: layout::ViewTree,
@@ -361,8 +360,7 @@ impl Editor {
             language_config: Default::default(),
             active_language_services: Default::default(),
             active_language_services_by_ft: Default::default(),
-            starting_language_services: Default::default(),
-            failed_language_services: Default::default(),
+            language_service_startups: Default::default(),
             state: Default::default(),
             search_state: Default::default(),
             status_error: Default::default(),

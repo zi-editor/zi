@@ -191,19 +191,20 @@ fn test_languages() {
     );
     language::add("rust", &["test-ls"]).unwrap();
 
-    let services = lsp::get_services();
+    let [service] = &lsp::get_services()[..] else { panic!("expected one language service") };
+    assert_eq!(service.get_id(), "test-ls");
+    assert_eq!(service.get_state(), lsp::ServiceState::NotStarted);
+    assert_eq!(service.get_error(), None);
     assert_eq!(
-        services,
-        [lsp::LanguageServiceStatus {
-            id: "test-ls".into(),
-            state: lsp::LanguageServiceState::NotStarted,
-            command: Some(lsp::ServerResult {
-                command: "test-ls".into(),
-                args: vec!["--stdio".into()]
-            }),
-            filetypes: vec!["rust".into()],
-        }]
+        service.get_command(),
+        Some(lsp::ServerResult { command: "test-ls".into(), args: vec!["--stdio".into()] })
     );
+    assert_eq!(service.get_filetypes(), ["rust"]);
+    assert_eq!(service.get_server_info(), None);
+    assert_eq!(service.get_pid(), None);
+    assert_eq!(service.get_root(), None);
+    assert_eq!(service.get_position_encoding(), None);
+    assert_eq!(service.get_capabilities(), None);
 }
 
 fn open_scratch() {
