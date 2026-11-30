@@ -86,6 +86,16 @@ interface lsp {
         version: option<string>,
     }
 
+    /// Why a language service failed to start.
+    variant start-error {
+        /// The service couldn't be spawned, such as when its executable doesn't exist.
+        spawn(string),
+        /// `initialize` or `initialized` failed.
+        initialize(string),
+        /// `initialize` didn't return within this many milliseconds.
+        timeout(u64),
+    }
+
     enum service-state {
         /// Initialized and running.
         running,
@@ -106,7 +116,7 @@ interface lsp {
         get-id: func() -> string;
         get-state: func() -> service-state;
         /// Why the last start failed, while the state is `failed`.
-        get-error: func() -> option<string>;
+        get-error: func() -> option<start-error>;
         /// `none` if the service is not defined, or is not an LSP server.
         get-command: func() -> option<server>;
         /// The file types configured to use this service.

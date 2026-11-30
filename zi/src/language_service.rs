@@ -4,6 +4,7 @@ use std::any::Any;
 use std::fmt;
 use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Result;
@@ -250,7 +251,7 @@ bitflags::bitflags! {
 
 /// What the editor knows about a language service that is defined or that a language uses.
 /// See [`crate::Editor::language_services`].
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct LanguageServiceInfo {
     pub id: LanguageServiceId,
     pub state: LanguageServiceState,
@@ -258,7 +259,7 @@ pub struct LanguageServiceInfo {
     pub filetypes: Box<[FileType]>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub enum LanguageServiceState {
     /// Initialized and its main loop is running.
     Running(ServiceDetails),
@@ -266,12 +267,65 @@ pub enum LanguageServiceState {
     Exited(ServiceDetails),
     /// Spawned and waiting for `initialize` to return.
     Starting,
-    /// The last attempt to start it failed, with this error.
-    Failed(String),
+    /// The last attempt to start it failed.
+    Failed(StartError),
     /// Defined, but no buffer of its file types has been opened yet.
     NotStarted,
     /// A language uses it, but it has no definition.
     Undefined,
+}
+
+/// Why a language service failed to start.
+#[derive(Debug, Clone)]
+pub enum StartError {
+    /// The service couldn't be spawned, such as when its executable doesn't exist.
+    Spawn(Arc<anyhow::Error>),
+    /// `initialize` or `initialized` failed.
+    Initialize(Arc<anyhow::Error>),
+    /// `initialize` didn't return within this time.
+    Timeout(Duration),
+}
+
+impl fmt::Display for StartError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            StartError::Spawn(err) => write!(f, "failed to start: {}", ErrorChain(err)),
+            StartError::Initialize(err) => write!(f, "failed to initialize: {}", ErrorChain(err)),
+            StartError::Timeout(after) => write!(f, "initialize timed out after {after:?}"),
+        }
+    }
+}
+
+/// Displays an error and its causes, joined by `: `, skipping a cause whose message the one before
+/// it already ends with, as an `io::Error` repeats its own.
+pub struct ErrorChain<'a>(pub &'a anyhow::Error);
+
+impl fmt::Display for ErrorChain<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self(err) = self;
+        let mut prev = None::<String>;
+        for cause in err.chain() {
+            let msg = cause.to_string();
+            if prev.as_ref().is_some_and(|prev| prev.ends_with(&msg)) {
+                continue;
+            }
+            if prev.is_some() {
+                f.write_str(": ")?;
+            }
+            f.write_str(&msg)?;
+            prev = Some(msg);
+        }
+        Ok(())
+    }
+}
+
+impl std::error::Error for StartError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            StartError::Spawn(err) | StartError::Initialize(err) => Some(err.as_ref().as_ref()),
+            StartError::Timeout(_) => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -7,7 +7,7 @@ use api::dependency;
 use api::lifecycle::{self, InitializeResult};
 use bindings::zi::api::editor::{self, Direction};
 use bindings::zi::api::lsp::{
-    self, Capabilities, LanguageService, PositionEncoding, ServerInfo, ServiceState,
+    self, Capabilities, LanguageService, PositionEncoding, ServerInfo, ServiceState, StartError,
 };
 
 use self::bindings::exports::zi::api;
@@ -97,8 +97,13 @@ fn write_service(
         writeln!(out)?;
     }
 
-    if let Some(err) = service.get_error() {
-        writeln!(out, "  error: {err}")?;
+    match service.get_error() {
+        Some(StartError::Spawn(err)) => writeln!(out, "  error: couldn't start: {err}")?,
+        Some(StartError::Initialize(err)) => writeln!(out, "  error: initialize failed: {err}")?,
+        Some(StartError::Timeout(ms)) => {
+            writeln!(out, "  error: initialize timed out after {ms}ms")?;
+        }
+        None => {}
     }
 
     let filetypes = service.get_filetypes();

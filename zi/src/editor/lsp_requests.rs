@@ -1,6 +1,7 @@
 use std::fmt;
 use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::bail;
@@ -8,10 +9,11 @@ use futures_core::future::BoxFuture;
 use futures_util::FutureExt;
 use url::Url;
 
+use super::event_loop::TimedOut;
 use super::{Result, Selector, active_servers_of, callback_with_timeout, event};
 use crate::buffer::Buffer;
 use crate::buffer::picker::{BufferPicker, BufferPickerEntry};
-use crate::language_service::{LanguageServiceInstance, lstypes};
+use crate::language_service::{LanguageServiceInstance, StartError, lstypes};
 use crate::lstypes::{TextExt, WorkspaceFolder};
 use crate::{
     BufferId, Editor, FileType, LanguageClient, LanguageService, LanguageServiceId, Location,
@@ -226,9 +228,10 @@ impl Editor {
             let (service, fut) = match service_config.spawn(&root_path, client) {
                 Ok(spawned) => spawned,
                 Err(err) => {
+                    let err = StartError::Spawn(Arc::new(err));
                     self.language_service_startups
-                        .insert(service_id, LanguageServiceStartup::Failed(error_chain(&err)));
-                    return Err(err);
+                        .insert(service_id, LanguageServiceStartup::Failed(err.clone()));
+                    return Err(err.into());
                 }
             };
             let handle = tokio::spawn(fut);
@@ -256,11 +259,14 @@ impl Editor {
                     let service = match res {
                         Ok(service) => service,
                         Err(err) => {
-                            editor.language_service_startups.insert(
-                                service_id,
-                                LanguageServiceStartup::Failed(error_chain(&err)),
-                            );
-                            return Err(err);
+                            let err = match err.downcast::<TimedOut>() {
+                                Ok(timed_out) => StartError::Timeout(timed_out.after),
+                                Err(err) => StartError::Initialize(Arc::new(err)),
+                            };
+                            editor
+                                .language_service_startups
+                                .insert(service_id, LanguageServiceStartup::Failed(err.clone()));
+                            return Err(err.into());
                         }
                     };
                     editor.language_service_startups.remove(&service_id);
@@ -499,22 +505,6 @@ impl Editor {
 pub(super) enum LanguageServiceStartup {
     /// Spawned and waiting for `initialize` to return.
     Starting,
-    /// The last start failed, with this error.
-    Failed(String),
-}
-
-/// `err` and its causes, skipping a cause whose message already ends the text before it.
-fn error_chain(err: &anyhow::Error) -> String {
-    let mut out = String::new();
-    for cause in err.chain() {
-        let msg = cause.to_string();
-        if out.ends_with(&msg) {
-            continue;
-        }
-        if !out.is_empty() {
-            out.push_str(": ");
-        }
-        out.push_str(&msg);
-    }
-    out
+    /// The last start failed.
+    Failed(StartError),
 }

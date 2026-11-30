@@ -364,10 +364,10 @@ impl api::lsp::HostLanguageService for HostState {
     async fn get_error(
         &mut self,
         res: Resource<api::lsp::LanguageService>,
-    ) -> wasmtime::Result<Option<String>> {
+    ) -> wasmtime::Result<Option<api::lsp::StartError>> {
         self.with_language_service(&res, |editor, id| {
             match editor.language_service_info(id).state {
-                zi::LanguageServiceState::Failed(err) => Some(err),
+                zi::LanguageServiceState::Failed(err) => Some((&err).into()),
                 zi::LanguageServiceState::Running(_)
                 | zi::LanguageServiceState::Exited(_)
                 | zi::LanguageServiceState::Starting

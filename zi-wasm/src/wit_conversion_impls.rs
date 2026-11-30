@@ -132,6 +132,18 @@ impl From<&zi::LanguageServiceState> for api::lsp::ServiceState {
     }
 }
 
+impl From<&zi::StartError> for api::lsp::StartError {
+    fn from(err: &zi::StartError) -> Self {
+        match err {
+            zi::StartError::Spawn(err) => Self::Spawn(zi::ErrorChain(err).to_string()),
+            zi::StartError::Initialize(err) => Self::Initialize(zi::ErrorChain(err).to_string()),
+            zi::StartError::Timeout(after) => {
+                Self::Timeout(u64::try_from(after.as_millis()).unwrap_or(u64::MAX))
+            }
+        }
+    }
+}
+
 impl From<&zi_lsp::LanguageServerConfig> for api::lsp::Server {
     fn from(config: &zi_lsp::LanguageServerConfig) -> Self {
         let zi_lsp::LanguageServerConfig { command, args } = config;

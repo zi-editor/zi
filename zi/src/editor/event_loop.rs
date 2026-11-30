@@ -6,7 +6,6 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 use std::{fmt, io, mem};
 
-use anyhow::anyhow;
 use futures_util::stream::{self, FuturesUnordered};
 use futures_util::{Stream, StreamExt};
 use tokio::sync::Notify;
@@ -96,7 +95,9 @@ pub(super) fn callback_with_timeout<R: Send + 'static>(
 ) {
     tx.send(Box::pin(async move {
         let res = tokio::time::timeout(timeout, fut).await.unwrap_or_else(
-            |_: tokio::time::error::Elapsed| Err(anyhow!("{desc} timed out after {timeout:?}")),
+            |_: tokio::time::error::Elapsed| {
+                Err(TimedOut { desc: desc.to_string().into(), after: timeout }.into())
+            },
         );
 
         Ok(Box::new(move |editor: &mut Editor| f(editor, res))
@@ -104,6 +105,21 @@ pub(super) fn callback_with_timeout<R: Send + 'static>(
     }))
     .expect("send failed");
 }
+
+/// A callback's future didn't finish within `after`.
+#[derive(Debug)]
+pub(super) struct TimedOut {
+    desc: Box<str>,
+    pub(super) after: Duration,
+}
+
+impl fmt::Display for TimedOut {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} timed out after {:?}", self.desc, self.after)
+    }
+}
+
+impl std::error::Error for TimedOut {}
 
 impl Editor {
     async fn shutdown(&mut self) {

@@ -3,7 +3,7 @@ use std::time::Duration;
 use zi::lstypes::PositionEncoding;
 use zi::{
     LanguageConfig, LanguageServiceId, LanguageServiceInfo, LanguageServiceState,
-    ServiceCapabilities, ServiceDetails,
+    ServiceCapabilities, ServiceDetails, StartError,
 };
 use zi_lsp::EditorExt as _;
 
@@ -68,32 +68,38 @@ async fn lsp_status_running_service() -> zi::Result<()> {
     .await;
 
     let services = cx.with(|editor| editor.language_services()).await;
-    assert_eq!(
-        services,
-        [
-            LanguageServiceInfo {
-                id: service_id,
-                state: LanguageServiceState::NotStarted,
-                filetypes: [zi::filetype!(text)].into(),
-            },
-            LanguageServiceInfo {
-                id: "undefined".into(),
-                state: LanguageServiceState::Undefined,
-                filetypes: [zi::filetype!(json)].into(),
-            },
-        ]
-    );
+    let [
+        LanguageServiceInfo {
+            id: defined,
+            state: LanguageServiceState::NotStarted,
+            filetypes: text,
+        },
+        LanguageServiceInfo {
+            id: undefined,
+            state: LanguageServiceState::Undefined,
+            filetypes: json,
+        },
+    ] = &services[..]
+    else {
+        panic!("expected a not-started and an undefined service, got {services:?}");
+    };
+    assert_eq!((*defined, &text[..]), (service_id, &[zi::filetype!(text)][..]));
+    assert_eq!((*undefined, &json[..]), ("undefined".into(), &[zi::filetype!(json)][..]));
 
     let mut initialized = on_initialized(service_id);
     cx.open_tmp("abc", zi::OpenFlags::SPAWN_LANGUAGE_SERVICES).await?;
     initialized.recv().await.unwrap();
 
+    let state = state(&cx, service_id).await;
+    let LanguageServiceState::Running(details) = state else {
+        panic!("expected the service to be running, got {state:?}");
+    };
     assert_eq!(
-        state(&cx, service_id).await,
-        LanguageServiceState::Running(ServiceDetails {
+        details,
+        ServiceDetails {
             root: std::env::current_dir()?,
             capabilities: ServiceCapabilities::DEFINITION | ServiceCapabilities::REFERENCES,
-        })
+        }
     );
     let (server_info, encoding, pid) = cx
         .with(move |editor| {
@@ -128,8 +134,11 @@ async fn lsp_status_failed_initialize() -> zi::Result<()> {
     let state =
         wait_for_state(&cx, service_id, |state| matches!(state, LanguageServiceState::Failed(_)))
             .await;
-    let LanguageServiceState::Failed(err) = state else { unreachable!() };
-    assert!(err.contains("no workspace"), "{err}");
+    let LanguageServiceState::Failed(StartError::Initialize(err)) = state else {
+        panic!("expected initialize to fail, got {state:?}");
+    };
+    let msg = zi::ErrorChain(&err).to_string();
+    assert!(msg.contains("no workspace"), "{msg}");
 
     cx.cleanup().await;
     Ok(())

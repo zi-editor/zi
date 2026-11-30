@@ -102,7 +102,7 @@ async fn report_running_and_failed_services() -> anyhow::Result<()> {
             [
                 "missing-ls: failed to start",
                 "  command: zi-no-such-server --stdio",
-                "  error: No such file or directory (os error 2)",
+                "  error: couldn't start: No such file or directory (os error 2)",
             ],
             "{report}"
         );
