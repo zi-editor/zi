@@ -51,7 +51,7 @@ use tokio::sync::{Notify, oneshot};
 use ustr::Ustr;
 use zi_core::{PointOrByte, PointRange, Size};
 use zi_input::Event;
-use zi_text::{Delta, Deltas, ReadonlyText, Rope, Text};
+use zi_text::{Deltas, ReadonlyText, Rope, Text};
 use zi_textobject::motion::{Motion, MotionFlags};
 use zi_textobject::{TextObject, TextObjectFlags, TextObjectKind};
 
@@ -124,6 +124,8 @@ macro_rules! with_clipboard {
         }
     };
 }
+
+use with_clipboard;
 
 fn pool() -> &'static rayon::ThreadPool {
     static POOL: OnceLock<rayon::ThreadPool> = OnceLock::new();
@@ -882,56 +884,6 @@ impl Editor {
 
     pub fn theme(&self) -> Setting<Theme> {
         self.settings().theme.share()
-    }
-
-    pub fn register(&self, name: char) -> Option<&register::Register> {
-        self.registers.get(name)
-    }
-
-    fn set_unnamed_register(&mut self, kind: impl Into<RegisterKind>, content: String) {
-        let reg = self.registers.get_or_insert(Registers::UNNAMED);
-        reg.set(kind, content);
-        let content = reg.content.clone();
-        if let Err(err) = with_clipboard!(self, |cb| cb.set_text(content)) {
-            set_error!(self, err);
-        }
-    }
-
-    pub fn paste_after(&mut self, selector: impl Selector<ViewId>) -> Result<(), EditError> {
-        // FIXME very naive implementation.
-        let Some(reg) = self.registers.get(Registers::UNNAMED).cloned() else {
-            return Ok(());
-        };
-
-        match reg.kind {
-            register::RegisterKind::Charwise => self.insert(selector, &reg.content),
-            register::RegisterKind::Linewise => {
-                let (view, buf) = self.get(selector);
-                let cursor = self[view].cursor();
-                let text = self[buf].text();
-                let line_start_byte = text.line_to_byte(cursor.line() + 1).min(text.len_bytes());
-                let ends_line = line_start_byte
-                    .checked_sub(1)
-                    .is_some_and(|byte| text.char_at_byte(byte) == Some('\n'));
-                let content = if ends_line {
-                    reg.content
-                } else {
-                    format!("\n{}", reg.content.strip_suffix('\n').unwrap_or(&reg.content))
-                };
-                let deltas = Deltas::new([Delta::insert_at(line_start_byte, content)]);
-                self.edit(buf, &deltas)?;
-                let (view, buf) = self.db.view_and_buffer_mut(view);
-                let size = self.tree.view_size(view.id());
-                view.set_cursor_linewise(
-                    mode!(self),
-                    size,
-                    buf,
-                    Point::new(cursor.line() + 1, 0),
-                    SetCursorFlags::START_OF_LINE,
-                );
-                Ok(())
-            }
-        }
     }
 
     /// Applies the text object to the pending operator if there is one.
