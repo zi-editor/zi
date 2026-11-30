@@ -6,7 +6,7 @@ use crate::{BufferId, Mode, Operator, Point};
 #[derive(Debug)]
 pub(super) enum State {
     Normal(NormalState),
-    Insert(InsertState),
+    Insert(Box<InsertState>),
     Command(CommandState),
     Visual(VisualState),
     VisualLine(VisualState),

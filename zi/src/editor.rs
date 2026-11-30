@@ -45,7 +45,7 @@ use tokio::sync::{Notify, oneshot};
 use ustr::Ustr;
 use zi_core::{PointOrByte, PointRange, Size};
 use zi_input::{Event, KeyCode, KeyEvent, KeySequence};
-use zi_text::{AnyText, Delta, Deltas, ReadonlyText, Rope, Text};
+use zi_text::{AnyText, Delta, Deltas, ReadonlyText, Rope, Text, TextSlice};
 use zi_textobject::motion::{self, Motion, MotionFlags};
 use zi_textobject::{FindChar, FindKind, TextObject, TextObjectFlags, TextObjectKind};
 
@@ -920,11 +920,10 @@ impl Editor {
 
         self.pending_find = None;
         let mode = self.mode();
+        let mut empty = Keymap::default();
         let (_, buf) = self.db.view_and_buffer_mut(self.tree.active());
-        let global = self.keymap.take_pending(&mode);
-        let local = buf.keymap().map_or_else(Vec::new, |keymap| keymap.take_pending(&mode));
+        let pending = self.keymap.pair(buf.keymap().unwrap_or(&mut empty)).take_pending(&mode);
         if matches!(mode, Mode::Insert | Mode::Command) {
-            let pending = if local.len() >= global.len() { local } else { global };
             for key in pending {
                 if let KeyCode::Char(c) = key.code() {
                     self.handle_insert(c)?;
@@ -938,7 +937,8 @@ impl Editor {
                 self.update_search();
                 Ok(())
             }
-            State::Insert(_) => {
+            State::Insert(state) => {
+                state.completion.deactivate();
                 self.insert_paste(&text)?;
                 let State::Insert(state) = &mut self.state else {
                     unreachable!("not in insert mode")
@@ -1255,16 +1255,13 @@ impl Editor {
     fn insert_to_normal(&mut self) {
         assert_eq!(self.mode(), Mode::Insert);
         set_error_if!(self: self.repeat_insert());
-        let (view, buf) = self.get(Active);
+        let (_, buf) = self.get(Active);
 
         let State::Insert(state) = &mut self.state else { unreachable!("not in insert mode") };
         if let Some((autoindent_buffer, end)) = state.autoindent.take() {
-            let cursor = self[view].cursor();
-            if autoindent_buffer == buf && cursor.line() == end.line() {
-                let range = PointRange::new(end.with_byte_col(0), end);
-                let byte_range = self[buf].text().point_range_to_byte_range(range);
-                let _ = self.edit(buf, &Deltas::delete(byte_range));
-            }
+            let range = PointRange::new(end.with_byte_col(0), end);
+            let byte_range = self[autoindent_buffer].text().point_range_to_byte_range(range);
+            let _ = self.edit(autoindent_buffer, &Deltas::delete(byte_range));
         }
 
         self[buf].snapshot(SnapshotFlags::empty());
@@ -1461,7 +1458,8 @@ impl Editor {
                 self.indent_newline(view_id)?;
                 let (view, buf) = self.get(view_id);
                 let end = self.cursor(view);
-                if end != line_start {
+                let line_len = self[buf].text().line(end.line()).map_or(0, |line| line.len_bytes());
+                if end != line_start && end.byte_col() == line_len {
                     if let State::Insert(state) = &mut self.state {
                         state.autoindent = Some((buf, end));
                     }
