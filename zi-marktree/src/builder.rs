@@ -9,7 +9,7 @@ use tinyset::SetU64;
 use crate::extent::Extent;
 use crate::key::{Flags, Key};
 use crate::leaf::Leaf;
-use crate::{Bias, Inserter, MarkTree, MarkTreeId};
+use crate::{Bias, InsertError, MarkTree, MarkTreeId};
 
 #[derive(Debug, Clone, Copy)]
 pub struct MarkBuilder {
@@ -24,8 +24,11 @@ impl MarkBuilder {
         Self { at, width: 0, start_flags: Flags::empty(), end_flags: Flags::END }
     }
 
-    pub fn insert<Id: MarkTreeId, const N: usize>(self, tree: &mut MarkTree<Id, N>, id: Id) {
-        drop(Inserter { tree, id, builder: self });
+    pub(crate) fn check_bounds(&self, len: usize) -> Result<(), InsertError> {
+        match self.at.checked_add(self.width) {
+            Some(end) if end <= len => Ok(()),
+            _ => Err(InsertError::OutOfBounds { at: self.at, width: self.width, len }),
+        }
     }
 
     pub fn width(mut self, width: usize) -> Self {
@@ -59,15 +62,19 @@ impl MarkBuilder {
 
 impl<Id: MarkTreeId, const N: usize> MarkTree<Id, N> {
     /// Fast construction of a mark tree from a iterator of `(id, mark)` pairs.
-    /// The `len` must be larger than any position of the marks.
-    pub fn build<T: IntoIterator<Item = (Id, MarkBuilder)>>(len: usize, iter: T) -> Self {
+    /// Fails if any mark does not fit in `len`.
+    pub fn build<T: IntoIterator<Item = (Id, MarkBuilder)>>(
+        len: usize,
+        iter: T,
+    ) -> Result<Self, InsertError> {
         let mut iter = iter.into_iter().peekable();
         if iter.peek().is_none() {
-            return Self::new(len);
+            return Ok(Self::new(len));
         }
 
         let mut map = BTreeMap::new();
         for (id, builder) in iter {
+            builder.check_bounds(len)?;
             let id = id.into();
             let start_key = Key::new(id, builder.start_flags);
             map.entry(builder.at).or_insert_with(SetU64::new).insert(start_key.into_raw());
@@ -96,7 +103,6 @@ impl<Id: MarkTreeId, const N: usize> MarkTree<Id, N> {
         assert_eq!(next_offsets.len(), map.len());
         extents.extend(map.into_iter().zip(next_offsets).map(
             |((start_offset, keys), end_offset)| {
-                // TODO this assertion can fail if `len` is larger than the largest offset
                 debug_assert!(
                     start_offset <= end_offset,
                     "start_offset: {start_offset}, end_offset: {end_offset}",
@@ -119,6 +125,6 @@ impl<Id: MarkTreeId, const N: usize> MarkTree<Id, N> {
 
         assert_eq!(tree.len(), len);
 
-        tree
+        Ok(tree)
     }
 }

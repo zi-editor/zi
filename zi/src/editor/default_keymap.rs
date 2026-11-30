@@ -8,8 +8,8 @@ use crate::editor::state::State;
 use crate::editor::{Action, SaveFlags, set_error_if};
 use crate::keymap::Keymap;
 use crate::{
-    Active, Deltas, Direction, Editor, Mark, Mode, Operator, Point, Text, TextSlice,
-    VerticalAlignment, hashmap, motion, trie,
+    Active, Deltas, Direction, Editor, Mode, Operator, Point, Text, TextSlice, VerticalAlignment,
+    hashmap, motion, trie,
 };
 use zi_textobject::motion::Motion;
 
@@ -452,17 +452,6 @@ pub(super) fn new() -> Keymap {
         editor.goto_prev_match();
     }
 
-    fn tmp_create_mark_test(editor: &mut Editor) {
-        let cursor = editor.cursor(Active);
-        let byte = editor.buffer(Active).text().point_to_byte(cursor);
-        let hl = editor.highlight_id_by_name(crate::syntax::HighlightName::ERROR);
-        editor.create_mark(
-            Active,
-            editor.default_namespace(),
-            Mark::builder(byte).hl(hl).width(5).start_bias(zi_marktree::Bias::Left),
-        );
-    }
-
     // Apparently the key event parser is slow, so we need to cache the keymap to help fuzzing run faster.
     KEYMAP
         .get_or_init(|| {
@@ -635,7 +624,6 @@ pub(super) fn new() -> Keymap {
                     "<C-y>" => scroll_line_up,
                     "<Tab>" => tab,
                     "r" => replace_pending,
-                    "m" => tmp_create_mark_test,
                     "d" => delete_operator_pending,
                     "c" => change_operator_pending,
                     "y" => yank_operator_pending,

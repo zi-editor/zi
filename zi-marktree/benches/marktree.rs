@@ -35,7 +35,7 @@ const LEAF_SIZES: [usize; 3] = [16, 32, 64];
 fn bench_marktree_insert<const LEAF_SIZE: usize>(bencher: Bencher<'_, '_>) {
     bencher.bench_local(move || {
         let mut tree = MarkTree::<Id, LEAF_SIZE>::new(100_000);
-        (0..2_000).for_each(|i| drop(tree.insert(i, Id(i))));
+        (0..2_000).for_each(|i| tree.insert(Id(i), MarkBuilder::new(i)).unwrap());
     });
 }
 
@@ -45,7 +45,8 @@ fn bench_marktree_build<const LEAF_SIZE: usize>(bencher: Bencher<'_, '_>) {
         MarkTree::<Id, LEAF_SIZE>::build(
             100_000,
             (0..20_000).map(|i| (Id(i), MarkBuilder::new(i).width(i))),
-        );
+        )
+        .unwrap();
     });
 }
 
@@ -59,6 +60,7 @@ fn bench_marktree_delete<const LEAF_SIZE: usize>(bencher: Bencher<'_, '_>) {
                 100_000,
                 (0..2000).map(|i| (Id(i), MarkBuilder::new(i).width(k))),
             )
+            .unwrap()
         })
         .bench_local_values(|mut tree| {
             (0..1_000).for_each(|i| assert_eq!(tree.delete(Id(i)), Some(i..i + k)));
@@ -73,6 +75,7 @@ fn bench_marktree_drain<const LEAF_SIZE: usize>(bencher: Bencher<'_, '_>, len: u
                 100_000,
                 (0..20_000).map(|i| (Id(i), MarkBuilder::new(i).width(i % 8))),
             )
+            .unwrap()
         })
         .bench_local_values(|mut tree| {
             assert_eq!(tree.drain(5_000..5_000 + len).count(), len);
@@ -86,7 +89,8 @@ fn bench_marktree_get_range<const LEAF_SIZE: usize>(bencher: Bencher<'_, '_>) {
     let tree = MarkTree::<Id, LEAF_SIZE>::build(
         100_000,
         (0..20_000).map(|i| (Id(i), MarkBuilder::new(i).width(k))),
-    );
+    )
+    .unwrap();
 
     bencher.bench_local(move || {
         (0..10000).for_each(|i| {
@@ -101,7 +105,8 @@ fn bench_marktree_range<const LEAF_SIZE: usize>(bencher: Bencher<'_, '_>) {
     let tree = MarkTree::<Id, LEAF_SIZE>::build(
         100_000,
         (0..20_000).map(|i| (Id(i), MarkBuilder::new(i * 4).width(i % 8))),
-    );
+    )
+    .unwrap();
 
     bencher.bench_local(move || {
         (0..100).for_each(|i| {
@@ -118,7 +123,8 @@ fn bench_marktree_get<const LEAF_SIZE: usize>(bencher: Bencher<'_, '_>) {
     let tree = MarkTree::<Id, LEAF_SIZE>::build(
         100_000,
         (0..20_000).map(|i| (Id(i), MarkBuilder::new(i).width(k))),
-    );
+    )
+    .unwrap();
 
     bencher.bench_local(move || {
         (0..10000).for_each(|i| {
@@ -136,6 +142,7 @@ fn bench_marktree_shift<const LEAF_SIZE: usize>(bencher: Bencher<'_, '_>) {
                 100_000,
                 (0..10_000).map(|i| (Id(i), MarkBuilder::new(i * 10).width(4))),
             )
+            .unwrap()
         })
         .bench_local_values(|mut tree| {
             (0..1_000).for_each(|i| tree.shift(i * 50..=i * 50, 2));
@@ -150,6 +157,7 @@ fn bench_marktree_shift_insert<const LEAF_SIZE: usize>(bencher: Bencher<'_, '_>)
                 100_000,
                 (0..10_000).map(|i| (Id(i), MarkBuilder::new(i * 10).width(4))),
             )
+            .unwrap()
         })
         .bench_local_values(|mut tree| {
             (0..1_000).for_each(|i| tree.shift(i * 50..i * 50, 2));

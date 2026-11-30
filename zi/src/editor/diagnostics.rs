@@ -92,6 +92,8 @@ impl Editor {
 
         drop(guard);
 
-        self[buf].replace_marks(ns, marks);
+        if let Err(err) = self[buf].replace_marks(ns, marks) {
+            tracing::warn!(?buf, %err, "diagnostic marks out of bounds");
+        }
     }
 }

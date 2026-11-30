@@ -431,8 +431,10 @@ impl Editor {
             client
                 .with(move |editor| {
                     let ns = editor.create_namespace("semantic-tokens");
-                    if let Some(buf) = editor.db.buffers.get_mut(buf) {
-                        buf.buffer.replace_marks(ns, marks);
+                    if let Some(data) = editor.db.buffers.get_mut(buf) {
+                        if let Err(err) = data.buffer.replace_marks(ns, marks) {
+                            tracing::warn!(?buf, %err, "semantic token marks out of bounds");
+                        }
                     }
                 })
                 .await;
