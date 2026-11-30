@@ -141,7 +141,7 @@ async fn quit_on_exit_request(client: zi::Client, signal: impl Future<Output = u
         code = signal => code,
     };
     _ = EXIT_CODE.set(code);
-    client.quit().await;
+    client.quit();
 }
 
 async fn open(client: zi::Client, path: PathBuf, flags: zi::OpenFlags) -> zi::Result<()> {

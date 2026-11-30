@@ -324,7 +324,7 @@ async fn lsp_shutdown_finishes_when_a_server_does_not_reply() -> zi::Result<()> 
         .await?
         .await?;
     initialized.recv().await.unwrap();
-    client.quit().await;
+    client.quit();
     assert!(shutdown_rx.recv().await.unwrap(), "frontend should stop before servers shut down");
     tokio::time::timeout(Duration::from_secs(3), editor).await???;
     Ok(())

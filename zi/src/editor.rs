@@ -179,7 +179,7 @@ pub struct Editor {
     status_error: Option<String>,
     command_handlers: HashMap<Word, Handler>,
     // plugins: Plugins,
-    notify_quit: Notify,
+    notify_quit: Arc<Notify>,
     backend: Box<dyn Backend>,
     plugin_managers: BTreeMap<&'static str, Arc<dyn PluginManager + Send + Sync>>,
     clipboard: Result<Clipboard, Arc<arboard::Error>>,
@@ -332,6 +332,7 @@ struct Request {
 pub struct Client {
     requests_tx: Sender<Request>,
     callbacks_tx: CallbacksSender,
+    notify_quit: Arc<Notify>,
 }
 
 impl Client {
@@ -355,13 +356,8 @@ impl Client {
         self.with(move |editor| editor.spawn(desc, fut)).await;
     }
 
-    pub async fn quit(&self) {
-        let (tx, _) = oneshot::channel();
-        let f = Box::new(|editor: &mut Editor| {
-            editor.notify_quit.notify_one();
-            Box::new(()) as Box<dyn Any + Send>
-        });
-        _ = self.requests_tx.send(Request { f, tx }).await;
+    pub fn quit(&self) {
+        self.notify_quit.notify_one();
     }
 
     /// Send a callback to the editor to be executed.
@@ -489,7 +485,11 @@ impl Editor {
     }
 
     pub fn client(&self) -> Client {
-        Client { requests_tx: self.requests_tx.clone(), callbacks_tx: self.callbacks_tx.clone() }
+        Client {
+            requests_tx: self.requests_tx.clone(),
+            callbacks_tx: self.callbacks_tx.clone(),
+            notify_quit: Arc::clone(&self.notify_quit),
+        }
     }
 
     pub fn size(&self) -> Size {
