@@ -12,7 +12,7 @@ use proptest::collection::vec;
 use proptest::prop_oneof;
 use proptest::sample::Index;
 use proptest::strategy::{BoxedStrategy, Just, Strategy};
-use zi_marktree::{Bias, InsertError, MarkBuilder, MarkTree, MarkTreeId};
+use zi_marktree::{Bias, InsertError, MarkBuilder, MarkTree, MarkTreeId, NewMark};
 
 use self::naive::NaiveMarks;
 
@@ -62,7 +62,7 @@ fn new(n: usize) -> MarkTree<Id, 4> {
 #[test]
 fn marktree_empty() {
     let mut tree = new(1);
-    tree.insert(Id(0), MarkBuilder::new(0)).unwrap();
+    tree.new_mark(0, Id(0)).insert().unwrap();
     assert_iter_eq(tree.range(..), [(0..0, Id(0))]);
     assert_iter_eq(tree.range(..0), []);
     assert_iter_eq(tree.range(..=0), [(0..0, Id(0))]);
@@ -78,7 +78,7 @@ fn marktree_empty() {
 #[test]
 fn marktree_shift_end_equal_start() {
     let mut tree = new(5);
-    tree.insert(Id(0), MarkBuilder::new(0).width(2)).unwrap();
+    tree.new_mark(0, Id(0)).width(2).insert().unwrap();
     assert_iter_eq(tree.range(..), [(0..2, Id(0))]);
     tree.shift(0..2, 0);
     assert_eq!(tree.len(), 3);
@@ -91,7 +91,7 @@ fn marktree_shift_end_equal_start() {
 fn marktree_get_empty_range_mark() {
     let mut tree = new(1000);
     for i in 0..100 {
-        tree.insert(Id(i), MarkBuilder::new(i * 5).width(2)).unwrap();
+        tree.new_mark(i * 5, Id(i)).width(2).insert().unwrap();
     }
     for i in (0..100).rev() {
         tree.shift(i * 5..i * 5 + 2, 0);
@@ -104,8 +104,8 @@ fn marktree_get_empty_range_mark() {
 #[test]
 fn marktree_range_iter() {
     let mut tree = new(1000);
-    tree.insert(Id(0), MarkBuilder::new(0)).unwrap();
-    tree.insert(Id(1), MarkBuilder::new(1)).unwrap();
+    tree.new_mark(0, Id(0)).insert().unwrap();
+    tree.new_mark(1, Id(1)).insert().unwrap();
 
     assert_iter_eq(tree.range(0..0), []);
     assert_iter_eq(tree.range(0..=0), [(0..0, Id(0))]);
@@ -114,7 +114,7 @@ fn marktree_range_iter() {
     assert_iter_eq(tree.range(1..2), [(1..1, Id(1))]);
     assert_iter_eq(tree.range(2..2), []);
 
-    (2..100).for_each(|i| tree.insert(Id(i), MarkBuilder::new(i)).unwrap());
+    (2..100).for_each(|i| tree.new_mark(i, Id(i)).insert().unwrap());
 
     assert_iter_eq(tree.range(0..0), []);
     assert_iter_eq(tree.range(0..1), [(0..0, Id(0))]);
@@ -133,15 +133,15 @@ fn marktree_range_iter() {
 #[should_panic(expected = "does not fit in 61 bits")]
 fn marktree_id_too_large() {
     let mut tree = new(10);
-    tree.insert(Id(1 << 61), MarkBuilder::new(0)).unwrap();
+    tree.new_mark(0, Id(1 << 61)).insert().unwrap();
 }
 
 #[test]
 fn marktree_insert_out_of_bounds_keeps_existing_mark() {
     let mut tree = new(10);
-    tree.insert(Id(0), MarkBuilder::new(2).width(3)).unwrap();
+    tree.new_mark(2, Id(0)).width(3).insert().unwrap();
     assert_eq!(
-        tree.insert(Id(0), MarkBuilder::new(8).width(3)),
+        tree.new_mark(8, Id(0)).width(3).insert(),
         Err(InsertError::OutOfBounds { at: 8, width: 3, len: 10 })
     );
     assert_eq!(tree.get(Id(0)), Some(2..5));
@@ -150,8 +150,8 @@ fn marktree_insert_out_of_bounds_keeps_existing_mark() {
 #[test]
 fn marktree_delete() {
     let mut tree = new(10);
-    tree.insert(Id(0), MarkBuilder::new(0)).unwrap();
-    tree.insert(Id(1), MarkBuilder::new(0)).unwrap();
+    tree.new_mark(0, Id(0)).insert().unwrap();
+    tree.new_mark(0, Id(1)).insert().unwrap();
 
     assert_iter_eq(tree.range(..), [(0..0, Id(0)), (0..0, Id(1))]);
 
@@ -166,7 +166,7 @@ fn marktree_delete() {
 fn marktree_bulk_delete() {
     let mut tree = new(10000);
     let k = 1000;
-    (0..k).for_each(|i| tree.insert(Id(i), MarkBuilder::new(i)).unwrap());
+    (0..k).for_each(|i| tree.new_mark(i, Id(i)).insert().unwrap());
     (0..k).for_each(|i| {
         assert_eq!(tree.delete(Id(i)), Some(i..i));
         assert_iter_eq(tree.range(..), (i + 1..k).map(|j| (j..j, Id(j))));
@@ -179,7 +179,7 @@ fn marktree_delete_range_marks() {
     let mut expected = BTreeMap::new();
     for i in 0..200 {
         let width = [0, 1, 7, 300][i % 4];
-        tree.insert(Id(i), MarkBuilder::new(i * 5).width(width)).unwrap();
+        tree.new_mark(i * 5, Id(i)).width(width).insert().unwrap();
         expected.insert(Id(i), i * 5..i * 5 + width);
     }
 
@@ -200,9 +200,9 @@ fn marktree_delete_range_marks() {
 fn marktree_delete_zero_width_range_mark() {
     let mut tree = new(1000);
     let ids = (0..71).chain(90..100);
-    ids.clone().for_each(|i| tree.insert(Id(i), MarkBuilder::new(i * 10)).unwrap());
-    tree.insert(Id(100), MarkBuilder::new(500).width(3)).unwrap();
-    tree.insert(Id(101), MarkBuilder::new(700).width(200)).unwrap();
+    ids.clone().for_each(|i| tree.new_mark(i * 10, Id(i)).insert().unwrap());
+    tree.new_mark(500, Id(100)).width(3).insert().unwrap();
+    tree.new_mark(700, Id(101)).width(200).insert().unwrap();
     tree.shift(500..503, 0);
     tree.shift(697..897, 0);
 
@@ -221,7 +221,7 @@ fn marktree_delete_zero_width_range_mark() {
 #[test]
 fn marktree_shift_delete_whole_leaves() {
     let mut tree = new(1000);
-    (0..100).for_each(|i| tree.insert(Id(i), MarkBuilder::new(i * 10)).unwrap());
+    (0..100).for_each(|i| tree.new_mark(i * 10, Id(i)).insert().unwrap());
     tree.shift(697..897, 0);
 
     for i in 0..100 {
@@ -239,11 +239,11 @@ fn marktree_shift_delete_whole_leaves() {
 #[test]
 fn marktree_shift_delete_whole_leaves_point_mark() {
     let mut tree = new(1000);
-    tree.insert(Id(0), MarkBuilder::new(415).width(6)).unwrap();
+    tree.new_mark(415, Id(0)).width(6).insert().unwrap();
     tree.shift(0..2, 0);
-    tree.insert(Id(0), MarkBuilder::new(406)).unwrap();
-    tree.insert(Id(0), MarkBuilder::new(407)).unwrap();
-    tree.insert(Id(1), MarkBuilder::new(1).width(1)).unwrap();
+    tree.new_mark(406, Id(0)).insert().unwrap();
+    tree.new_mark(407, Id(0)).insert().unwrap();
+    tree.new_mark(1, Id(1)).width(1).insert().unwrap();
     tree.shift(400..414, 0);
 
     assert_eq!(tree.get(Id(0)), Some(400..400));
@@ -253,10 +253,10 @@ fn marktree_shift_delete_whole_leaves_point_mark() {
 #[test]
 fn marktree_shift_delete_whole_leaves_range_mark() {
     let mut tree = new(1000);
-    (0..4).for_each(|_| tree.insert(Id(0), MarkBuilder::new(0)).unwrap());
-    tree.insert(Id(0), MarkBuilder::new(1).width(1)).unwrap();
-    tree.insert(Id(1), MarkBuilder::new(341).width(1)).unwrap();
-    tree.insert(Id(2), MarkBuilder::new(1).width(2)).unwrap();
+    (0..4).for_each(|_| tree.new_mark(0, Id(0)).insert().unwrap());
+    tree.new_mark(1, Id(0)).width(1).insert().unwrap();
+    tree.new_mark(341, Id(1)).width(1).insert().unwrap();
+    tree.new_mark(1, Id(2)).width(2).insert().unwrap();
     tree.shift(260..343, 0);
 
     let mut actual = tree.range(..).collect::<Vec<_>>();
@@ -268,10 +268,10 @@ fn marktree_shift_delete_whole_leaves_range_mark() {
 #[test]
 fn marktree_shift_delete_whole_last_leaf() {
     let mut tree = new(1000);
-    tree.insert(Id(0), MarkBuilder::new(696).width(13)).unwrap();
+    tree.new_mark(696, Id(0)).width(13).insert().unwrap();
     tree.shift(617..696, 3);
-    tree.insert(Id(2), MarkBuilder::new(535).width(1)).unwrap();
-    tree.insert(Id(0), MarkBuilder::new(1).width(1)).unwrap();
+    tree.new_mark(535, Id(2)).width(1).insert().unwrap();
+    tree.new_mark(1, Id(0)).width(1).insert().unwrap();
     // The leaves are now 0..535, 535..620 and 620..924, the second holding only mark 2.
     tree.shift(535..620, 0);
 
@@ -282,9 +282,9 @@ fn marktree_shift_delete_whole_last_leaf() {
 #[test]
 fn marktree_shift_replace_whole_leaves() {
     let mut tree = new(1000);
-    (0..100).for_each(|i| tree.insert(Id(i), MarkBuilder::new(i * 10)).unwrap());
-    tree.insert(Id(100), MarkBuilder::new(300).start_bias(Bias::Left)).unwrap();
-    tree.insert(Id(101), MarkBuilder::new(290).width(10).end_bias(Bias::Left)).unwrap();
+    (0..100).for_each(|i| tree.new_mark(i * 10, Id(i)).insert().unwrap());
+    tree.new_mark(300, Id(100)).start_bias(Bias::Left).insert().unwrap();
+    tree.new_mark(290, Id(101)).width(10).end_bias(Bias::Left).insert().unwrap();
     tree.shift(300..500, 7);
 
     assert_eq!(tree.get(Id(29)), Some(290..290));
@@ -299,7 +299,7 @@ fn marktree_shift_replace_whole_leaves() {
 #[test]
 fn marktree_drain_2() {
     let mut tree = new(10);
-    (0..4).for_each(|i| tree.insert(Id(i), MarkBuilder::new(i)).unwrap());
+    (0..4).for_each(|i| tree.new_mark(i, Id(i)).insert().unwrap());
 
     assert_iter_eq(tree.drain(0..=0), [(0..0, Id(0))]);
     assert_iter_eq(tree.range(..), [(1..1, Id(1)), (2..2, Id(2)), (3..3, Id(3))]);
@@ -313,8 +313,8 @@ fn marktree_drain_2() {
     tree.drain(3..=3);
     assert_iter_eq(tree.range(..), []);
 
-    tree.insert(Id(0), MarkBuilder::new(0)).unwrap();
-    tree.insert(Id(1), MarkBuilder::new(0)).unwrap();
+    tree.new_mark(0, Id(0)).insert().unwrap();
+    tree.new_mark(0, Id(1)).insert().unwrap();
     assert_iter_eq(tree.range(..), [(0..0, Id(0)), (0..0, Id(1))]);
 
     tree.drain(0..0);
@@ -337,8 +337,8 @@ fn marktree_range_includes_eof() {
     }
 
     let mut tree = new(5);
-    tree.insert(Id(0), MarkBuilder::new(5)).unwrap();
-    tree.insert(Id(1), MarkBuilder::new(2).width(3)).unwrap();
+    tree.new_mark(5, Id(0)).insert().unwrap();
+    tree.new_mark(2, Id(1)).width(3).insert().unwrap();
     check(tree);
     check(
         MarkTree::build(5, [(Id(0), MarkBuilder::new(5)), (Id(1), MarkBuilder::new(2).width(3))])
@@ -350,7 +350,7 @@ fn marktree_range_includes_eof() {
 fn marktree_drain_1() {
     let mut tree = new(10);
 
-    tree.insert(Id(0), MarkBuilder::new(0)).unwrap();
+    tree.new_mark(0, Id(0)).insert().unwrap();
     assert_iter_eq(tree.range(..), [(0..0, Id(0))]);
     assert_eq!(tree.len(), 10);
 
@@ -358,7 +358,7 @@ fn marktree_drain_1() {
     assert_iter_eq(tree.range(..), []);
     assert_eq!(tree.len(), 10);
 
-    tree.insert(Id(1), MarkBuilder::new(1)).unwrap();
+    tree.new_mark(1, Id(1)).insert().unwrap();
     assert_iter_eq(tree.range(..), [(1..1, Id(1))]);
     assert_eq!(tree.len(), 10);
 
@@ -376,13 +376,13 @@ fn marktree_drain_past_len() {
     let marks = || (0..100).step_by(2).map(|i| (i..i, Id(i)));
 
     let mut tree = new(100);
-    marks().for_each(|(_, id)| tree.insert(id, MarkBuilder::new(id.0)).unwrap());
+    marks().for_each(|(_, id)| tree.new_mark(id.0, id).insert().unwrap());
     assert_iter_eq(tree.drain(..=100), marks());
     assert_iter_eq(tree.range(..), []);
     assert_eq!(tree.len(), 100);
 
     let mut tree = new(100);
-    marks().for_each(|(_, id)| tree.insert(id, MarkBuilder::new(id.0)).unwrap());
+    marks().for_each(|(_, id)| tree.new_mark(id.0, id).insert().unwrap());
     assert_iter_eq(tree.drain(..), marks());
     assert_iter_eq(tree.range(..), []);
     assert_eq!(tree.len(), 100);
@@ -393,7 +393,7 @@ fn marktree_bulk_drain() {
     const LEN: usize = 200;
     let mut tree = new(LEN);
 
-    (0..100).for_each(|i| tree.insert(Id(i), MarkBuilder::new(i)).unwrap());
+    (0..100).for_each(|i| tree.new_mark(i, Id(i)).insert().unwrap());
     assert_iter_eq(tree.range(..), (0..100).map(|i| (i..i, Id(i))));
     assert_eq!(tree.len(), LEN);
 
@@ -409,12 +409,12 @@ fn marktree_bulk_drain() {
 #[test]
 fn marktree_drain_range_marks() {
     let mut tree = new(20);
-    tree.insert(Id(0), MarkBuilder::new(2)).unwrap();
-    tree.insert(Id(1), MarkBuilder::new(3).width(2)).unwrap();
-    tree.insert(Id(2), MarkBuilder::new(4).width(10)).unwrap();
-    tree.insert(Id(3), MarkBuilder::new(1).width(5)).unwrap();
-    tree.insert(Id(4), MarkBuilder::new(8).width(1)).unwrap();
-    tree.insert(Id(5), MarkBuilder::new(5)).unwrap();
+    tree.new_mark(2, Id(0)).insert().unwrap();
+    tree.new_mark(3, Id(1)).width(2).insert().unwrap();
+    tree.new_mark(4, Id(2)).width(10).insert().unwrap();
+    tree.new_mark(1, Id(3)).width(5).insert().unwrap();
+    tree.new_mark(8, Id(4)).width(1).insert().unwrap();
+    tree.new_mark(5, Id(5)).insert().unwrap();
 
     assert_iter_eq(tree.drain(5..5), []);
     assert_iter_eq(tree.drain(2..6), [(2..2, Id(0)), (3..5, Id(1)), (4..14, Id(2)), (5..5, Id(5))]);
@@ -436,14 +436,14 @@ fn marktree_drain_range_marks() {
 #[test]
 fn marktree_simple_insert() {
     let mut tree = new(2);
-    tree.insert(Id(0), MarkBuilder::new(1)).unwrap();
+    tree.new_mark(1, Id(0)).insert().unwrap();
 
     assert_iter_eq(tree.range(..), [(1..1, Id(0))]);
 
-    tree.insert(Id(1), MarkBuilder::new(1)).unwrap();
+    tree.new_mark(1, Id(1)).insert().unwrap();
     assert_iter_eq(tree.range(..), [(1..1, Id(0)), (1..1, Id(1))]);
 
-    tree.insert(Id(2), MarkBuilder::new(0)).unwrap();
+    tree.new_mark(0, Id(2)).insert().unwrap();
     assert_iter_eq(tree.range(..), [(0..0, Id(2)), (1..1, Id(0)), (1..1, Id(1))]);
 }
 
@@ -451,7 +451,7 @@ fn marktree_simple_insert() {
 fn marktree_small_insert() {
     let mut tree = new(5);
     (0..5).for_each(|i| {
-        tree.insert(Id(i), MarkBuilder::new(i)).unwrap();
+        tree.new_mark(i, Id(i)).insert().unwrap();
         assert_iter_eq(tree.range(..), (0..=i).map(|j| (j..j, Id(j))));
     });
 }
@@ -459,7 +459,7 @@ fn marktree_small_insert() {
 #[test]
 fn marktree_split() {
     let mut tree = new(100);
-    (0..100).for_each(|i| tree.insert(Id(i), MarkBuilder::new(i)).unwrap());
+    (0..100).for_each(|i| tree.new_mark(i, Id(i)).insert().unwrap());
     assert_iter_eq(tree.range(..), (0..100).map(|i| (i..i, Id(i))));
 }
 
@@ -472,7 +472,7 @@ fn marktree_bulk_insert() {
         let k = 500;
         let values = (0..k).map(|i| (i, Id(i))).collect::<Vec<_>>();
         for &(at, i) in &values {
-            tree.insert(i, MarkBuilder::new(at)).unwrap();
+            tree.new_mark(at, i).insert().unwrap();
             assert_eq!(tree.len(), LEN);
             assert_iter_eq(tree.range(..).map(|(a, _)| a), (0..=at).map(|i| i..i));
         }
@@ -535,7 +535,7 @@ fn marktree_shift_empty() {
 fn marktree_shift_simple() {
     let mut tree = new(10);
 
-    tree.insert(Id(0), MarkBuilder::new(1)).unwrap();
+    tree.new_mark(1, Id(0)).insert().unwrap();
     assert_iter_eq(tree.range(..), [(1..1, Id(0))]);
 
     tree.shift(0..0, 2);
@@ -551,8 +551,8 @@ fn marktree_shift_simple() {
 #[test]
 fn marktree_shift() {
     let mut tree = new(10);
-    tree.insert(Id(0), MarkBuilder::new(0)).unwrap();
-    tree.insert(Id(1), MarkBuilder::new(1)).unwrap();
+    tree.new_mark(0, Id(0)).insert().unwrap();
+    tree.new_mark(1, Id(1)).insert().unwrap();
     tree.shift(0..0, 2);
     assert_iter_eq(tree.range(..), [(2..2, Id(0)), (3..3, Id(1))]);
 }
@@ -561,15 +561,15 @@ fn marktree_shift() {
 fn marktree_smoke() {
     let mut tree = new(10);
     assert_eq!(tree.len(), 10);
-    tree.insert(Id(0), MarkBuilder::new(0)).unwrap();
-    tree.insert(Id(1), MarkBuilder::new(3)).unwrap();
+    tree.new_mark(0, Id(0)).insert().unwrap();
+    tree.new_mark(3, Id(1)).insert().unwrap();
 
     assert_iter_eq(tree.range(..), [(0..0, Id(0)), (3..3, Id(1))]);
 
-    tree.insert(Id(2), MarkBuilder::new(3)).unwrap();
+    tree.new_mark(3, Id(2)).insert().unwrap();
     assert_iter_eq(tree.range(..), [(0..0, Id(0)), (3..3, Id(1)), (3..3, Id(2))]);
 
-    tree.insert(Id(4), MarkBuilder::new(2)).unwrap();
+    tree.new_mark(2, Id(4)).insert().unwrap();
     assert_iter_eq(tree.range(..), [(0..0, Id(0)), (2..2, Id(4)), (3..3, Id(1)), (3..3, Id(2))]);
     assert_eq!(tree.len(), 10);
 }
@@ -579,16 +579,16 @@ fn marktree_get_simple() {
     let mut tree = new(10);
     assert_eq!(tree.len(), 10);
 
-    tree.insert(Id(0), MarkBuilder::new(0)).unwrap();
+    tree.new_mark(0, Id(0)).insert().unwrap();
     assert_eq!(tree.get(0), Some(0..0));
 
-    tree.insert(Id(1), MarkBuilder::new(3)).unwrap();
+    tree.new_mark(3, Id(1)).insert().unwrap();
     assert_eq!(tree.get(1), Some(3..3));
 
-    tree.insert(Id(2), MarkBuilder::new(3)).unwrap();
+    tree.new_mark(3, Id(2)).insert().unwrap();
     assert_eq!(tree.get(2), Some(3..3));
 
-    tree.insert(Id(4), MarkBuilder::new(2)).unwrap();
+    tree.new_mark(2, Id(4)).insert().unwrap();
     assert_eq!(tree.get(4), Some(2..2));
 
     assert_eq!(tree.get(0), Some(0..0));
@@ -601,7 +601,7 @@ fn marktree_get_simple() {
 #[test]
 fn marktree_duplicate_offsets() {
     let mut tree = new(10);
-    (0..1000).for_each(|i| tree.insert(Id(i), MarkBuilder::new(0)).unwrap());
+    (0..1000).for_each(|i| tree.new_mark(0, Id(i)).insert().unwrap());
     assert_iter_eq(tree.range(..), (0..1000).map(|i| (0..0, Id(i))));
     assert_iter_eq(tree.drain(0..=0), (0..1000).map(|i| (0..0, Id(i))));
     assert_iter_eq(tree.range(..), []);
@@ -611,7 +611,7 @@ fn marktree_duplicate_offsets() {
 fn marktree_bulk_get() {
     let mut tree = new(10000);
     let k = 2000;
-    (0..k).for_each(|i| tree.insert(Id(i), MarkBuilder::new(i)).unwrap());
+    (0..k).for_each(|i| tree.new_mark(i, Id(i)).insert().unwrap());
     (0..k).for_each(|i| {
         let offset = tree.get(Id(i));
         assert_eq!(offset, Some(i..i));
@@ -621,7 +621,7 @@ fn marktree_bulk_get() {
 #[test]
 fn marktree_left_bias() {
     let mut tree = new(1);
-    tree.insert(Id(0), MarkBuilder::new(0).start_bias(Bias::Left)).unwrap();
+    tree.new_mark(0, Id(0)).start_bias(Bias::Left).insert().unwrap();
     tree.shift(0..0, 1);
     // Should not shift due to bias.
     assert_iter_eq(tree.range(..), [(0..0, Id(0))]);
@@ -630,8 +630,8 @@ fn marktree_left_bias() {
 #[test]
 fn marktree_bias() {
     let mut tree = new(5);
-    tree.insert(Id(0), MarkBuilder::new(0).start_bias(Bias::Left)).unwrap();
-    tree.insert(Id(1), MarkBuilder::new(0).start_bias(Bias::Right)).unwrap();
+    tree.new_mark(0, Id(0)).start_bias(Bias::Left).insert().unwrap();
+    tree.new_mark(0, Id(1)).start_bias(Bias::Right).insert().unwrap();
     tree.shift(0..0, 1);
     assert_iter_eq(tree.range(..), [(0..0, Id(0)), (1..1, Id(1))]);
 }
@@ -642,7 +642,7 @@ fn marktree_bias_at_leaf_boundary() {
     for at in 0..40 {
         let mut tree = new(100);
         for i in 0..80 {
-            tree.insert(Id(i), MarkBuilder::new(i / 2 * 2).start_bias(bias(i))).unwrap();
+            tree.new_mark(i / 2 * 2, Id(i)).start_bias(bias(i)).insert().unwrap();
         }
         tree.shift(at * 2..at * 2, 1);
         for i in 0..80 {
@@ -656,16 +656,16 @@ fn marktree_bias_at_leaf_boundary() {
 #[test]
 fn marktree_range_mark() {
     let mut tree = new(5);
-    tree.insert(Id(0), MarkBuilder::new(0).width(1)).unwrap();
+    tree.new_mark(0, Id(0)).width(1).insert().unwrap();
     assert_iter_eq(tree.range(..), [(0..1, Id(0))]);
 
     assert_eq!(tree.delete(Id(0)), Some(0..1));
     assert_iter_eq(tree.range(..), []);
 
-    tree.insert(Id(1), MarkBuilder::new(0).width(2)).unwrap();
+    tree.new_mark(0, Id(1)).width(2).insert().unwrap();
     assert_iter_eq(tree.range(..), [(0..2, Id(1))]);
 
-    tree.insert(Id(2), MarkBuilder::new(1).width(3)).unwrap();
+    tree.new_mark(1, Id(2)).width(3).insert().unwrap();
     assert_iter_eq(tree.range(..), [(0..2, Id(1)), (1..4, Id(2))]);
 
     tree.shift(0..0, 1);
@@ -677,12 +677,12 @@ fn marktree_shift_range_mark() {
     #[track_caller]
     fn check(
         at: usize,
-        f: impl FnOnce(MarkBuilder) -> MarkBuilder,
+        f: impl FnOnce(NewMark<'_, Id, 4>) -> NewMark<'_, Id, 4>,
         (shift_range, by): (Range<usize>, usize),
         expected: (Range<usize>, Id),
     ) {
         let mut tree = new(5);
-        tree.insert(Id(0), f(MarkBuilder::new(at))).unwrap();
+        f(tree.new_mark(at, Id(0))).insert().unwrap();
         tree.shift(shift_range, by);
         assert_iter_eq(tree.range(..), iter::once(expected));
     }
@@ -693,12 +693,12 @@ fn marktree_shift_range_mark() {
 #[test]
 fn marktree_regression_1() {
     let mut tree = new(10);
-    tree.insert(Id(0), MarkBuilder::new(0).width(1)).unwrap();
-    tree.insert(Id(1), MarkBuilder::new(5).width(1)).unwrap();
-    tree.insert(Id(2), MarkBuilder::new(1).width(1)).unwrap();
+    tree.new_mark(0, Id(0)).width(1).insert().unwrap();
+    tree.new_mark(5, Id(1)).width(1).insert().unwrap();
+    tree.new_mark(1, Id(2)).width(1).insert().unwrap();
 
     assert_iter_eq(tree.range(..), [(0..1, Id(0)), (1..2, Id(2)), (5..6, Id(1))]);
-    tree.insert(Id(3), MarkBuilder::new(5).width(1)).unwrap();
+    tree.new_mark(5, Id(3)).width(1).insert().unwrap();
     assert_eq!(tree.len(), 10);
 }
 
@@ -706,13 +706,13 @@ fn marktree_regression_1() {
 fn marktree_range_window() {
     fn check<const N: usize>() {
         let mut tree = MarkTree::<Id, N>::new(100);
-        tree.insert(Id(0), MarkBuilder::new(5).width(10)).unwrap();
-        tree.insert(Id(1), MarkBuilder::new(20).width(2)).unwrap();
-        tree.insert(Id(2), MarkBuilder::new(21)).unwrap();
-        tree.insert(Id(3), MarkBuilder::new(22).width(30)).unwrap();
-        tree.insert(Id(4), MarkBuilder::new(40)).unwrap();
-        tree.insert(Id(5), MarkBuilder::new(45).width(5)).unwrap();
-        tree.insert(Id(6), MarkBuilder::new(46)).unwrap();
+        tree.new_mark(5, Id(0)).width(10).insert().unwrap();
+        tree.new_mark(20, Id(1)).width(2).insert().unwrap();
+        tree.new_mark(21, Id(2)).insert().unwrap();
+        tree.new_mark(22, Id(3)).width(30).insert().unwrap();
+        tree.new_mark(40, Id(4)).insert().unwrap();
+        tree.new_mark(45, Id(5)).width(5).insert().unwrap();
+        tree.new_mark(46, Id(6)).insert().unwrap();
 
         assert_iter_eq(
             tree.range(..),
@@ -810,11 +810,11 @@ proptest::proptest! {
         let n = 2000;
         let mut tree = new(n);
         for (i, &(at, width)) in live.iter().enumerate() {
-            tree.insert(Id(i), MarkBuilder::new(at).width(width.min(n - at))).unwrap();
+            tree.new_mark(at, Id(i)).width(width.min(n - at)).insert().unwrap();
         }
         let id = Id(live.len());
         for &(at, width, drain) in &churn {
-            tree.insert(id, MarkBuilder::new(at).width(width)).unwrap();
+            tree.new_mark(at, id).width(width).insert().unwrap();
             if drain {
                 assert_iter_eq(tree.drain(at..=at), [(at..at + width, id)]);
             } else {
@@ -860,11 +860,12 @@ fn check_bias<const N: usize>(actions: &[BiasAction]) {
         match *action {
             BiasAction::Insert { at, width, id, start, end } => {
                 if at + width <= tree.len() {
-                    tree.insert(
-                        id,
-                        MarkBuilder::new(at).width(width).start_bias(start).end_bias(end),
-                    )
-                    .unwrap();
+                    tree.new_mark(at, id)
+                        .width(width)
+                        .start_bias(start)
+                        .end_bias(end)
+                        .insert()
+                        .unwrap();
                     naive.insert(at, width, id, start, end);
                 }
             }
@@ -910,7 +911,7 @@ fn apply_range_actions<const N: usize>(actions: &[RangeAction]) -> (MarkTree<Id,
         match *action {
             RangeAction::Insert { at, width, id } => {
                 if at + width <= tree.len() {
-                    tree.insert(id, MarkBuilder::new(at).width(width)).unwrap();
+                    tree.new_mark(at, id).width(width).insert().unwrap();
                     naive.insert(at, width, id, Bias::Right, Bias::Right);
                 }
             }
@@ -949,7 +950,7 @@ fn check_inserts(
         let width = if widths.is_empty() { 0 } else { widths[i % widths.len()] };
 
         assert!(insertions.insert(Id(i), at..at + width).is_none());
-        tree.insert(Id(i), MarkBuilder::new(at).width(width)).unwrap();
+        tree.new_mark(at, Id(i)).width(width).insert().unwrap();
 
         assert_eq!(tree.len(), n, "mark insertion should never change length of tree");
 
@@ -1100,11 +1101,12 @@ fn check_ops<const N: usize>(len: usize, initial: &[InitialMark], ops: &[Op]) {
             Op::Insert { ref at, width, id, start_bias, end_bias } => {
                 let at = at.index(len + 1);
                 let width = width.min(len - at);
-                tree.insert(
-                    id,
-                    MarkBuilder::new(at).width(width).start_bias(start_bias).end_bias(end_bias),
-                )
-                .unwrap();
+                tree.new_mark(at, id)
+                    .width(width)
+                    .start_bias(start_bias)
+                    .end_bias(end_bias)
+                    .insert()
+                    .unwrap();
                 naive.insert(at, width, id, start_bias, end_bias);
             }
             Op::Delete(id) => assert_eq!(tree.delete(id), naive.delete(id), "{op:?}"),
@@ -1141,14 +1143,14 @@ fn check_ops<const N: usize>(len: usize, initial: &[InitialMark], ops: &[Op]) {
 fn marktree_create_delete_stays_small() {
     let n = 1000;
     let mut expected = new(n);
-    expected.insert(Id(0), MarkBuilder::new(500)).unwrap();
+    expected.new_mark(500, Id(0)).insert().unwrap();
     let mut tree = new(n);
-    tree.insert(Id(0), MarkBuilder::new(500)).unwrap();
+    tree.new_mark(500, Id(0)).insert().unwrap();
 
     for i in 1..2000 {
         let at = 1 + (i * 37) % (n - 10);
         let width = i % 5;
-        tree.insert(Id(i), MarkBuilder::new(at).width(width)).unwrap();
+        tree.new_mark(at, Id(i)).width(width).insert().unwrap();
         assert_eq!(tree.delete(Id(i)), Some(at..at + width));
     }
 

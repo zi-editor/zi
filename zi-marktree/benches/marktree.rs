@@ -35,7 +35,7 @@ const LEAF_SIZES: [usize; 3] = [16, 32, 64];
 fn bench_marktree_insert<const LEAF_SIZE: usize>(bencher: Bencher<'_, '_>) {
     bencher.bench_local(move || {
         let mut tree = MarkTree::<Id, LEAF_SIZE>::new(100_000);
-        (0..2_000).for_each(|i| tree.insert(Id(i), MarkBuilder::new(i)).unwrap());
+        (0..2_000).for_each(|i| tree.new_mark(i, Id(i)).insert().unwrap());
     });
 }
 

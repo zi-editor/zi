@@ -99,7 +99,7 @@ impl PerNs {
 
     fn create(&mut self, builder: MarkBuilder) -> Result<MarkId, InsertError> {
         let id = self.marks.insert_with_key(|id| builder.build(id));
-        if let Err(err) = self.tree.insert(id, builder.builder) {
+        if let Err(err) = builder.builder.insert(&mut self.tree, id) {
             self.marks.remove(id);
             return Err(err);
         }

@@ -408,10 +408,15 @@ impl<const N: usize, Id: MarkTreeId> MarkTree<Id, N> {
         })
     }
 
+    /// Starts building a mark at `at`, which `NewMark::insert` inserts.
+    pub fn new_mark(&mut self, at: usize, id: Id) -> NewMark<'_, Id, N> {
+        NewMark { tree: self, id, builder: MarkBuilder::new(at) }
+    }
+
     /// Inserts a mark, replacing any mark with the same id.
     /// This does not affect `self.len()`.
     /// If the mark does not fit in the tree, the tree is unchanged.
-    pub fn insert(&mut self, id: Id, mark: MarkBuilder) -> Result<(), InsertError> {
+    pub(crate) fn insert(&mut self, id: Id, mark: MarkBuilder) -> Result<(), InsertError> {
         let n = self.len();
         mark.check_bounds(n)?;
 
@@ -569,6 +574,39 @@ impl<const N: usize, Id: MarkTreeId> MarkTree<Id, N> {
                 }
             }
         }
+    }
+}
+
+/// A mark being built for a `MarkTree`. Nothing is inserted until `insert` is called.
+#[derive(Debug)]
+#[must_use = "the mark is not inserted until `insert` is called"]
+pub struct NewMark<'a, Id: MarkTreeId, const N: usize> {
+    tree: &'a mut MarkTree<Id, N>,
+    id: Id,
+    builder: MarkBuilder,
+}
+
+impl<Id: MarkTreeId, const N: usize> NewMark<'_, Id, N> {
+    pub fn width(mut self, width: usize) -> Self {
+        self.builder = self.builder.width(width);
+        self
+    }
+
+    pub fn start_bias(mut self, bias: Bias) -> Self {
+        self.builder = self.builder.start_bias(bias);
+        self
+    }
+
+    pub fn end_bias(mut self, bias: Bias) -> Self {
+        self.builder = self.builder.end_bias(bias);
+        self
+    }
+
+    /// Inserts the mark, replacing any mark with the same id.
+    /// If the mark does not fit in the tree, the tree is unchanged.
+    pub fn insert(self) -> Result<(), InsertError> {
+        let Self { tree, id, builder } = self;
+        tree.insert(id, builder)
     }
 }
 

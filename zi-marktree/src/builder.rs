@@ -24,6 +24,16 @@ impl MarkBuilder {
         Self { at, width: 0, start_flags: Flags::empty(), end_flags: Flags::END }
     }
 
+    /// Inserts the mark into `tree`, replacing any mark with the same id.
+    /// If the mark does not fit in the tree, the tree is unchanged.
+    pub fn insert<Id: MarkTreeId, const N: usize>(
+        self,
+        tree: &mut MarkTree<Id, N>,
+        id: Id,
+    ) -> Result<(), InsertError> {
+        tree.insert(id, self)
+    }
+
     pub(crate) fn check_bounds(&self, len: usize) -> Result<(), InsertError> {
         match self.at.checked_add(self.width) {
             Some(end) if end <= len => Ok(()),
