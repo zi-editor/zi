@@ -43,7 +43,6 @@ use tokio::sync::mpsc::{Receiver, Sender, UnboundedReceiver, UnboundedSender};
 use tokio::sync::{Notify, oneshot};
 use ustr::Ustr;
 use zi_core::{PointOrByte, PointRange, Size};
-use zi_indent::Indent;
 use zi_input::{Event, KeyCode, KeyEvent, KeySequence};
 use zi_text::{AnyText, Delta, Deltas, ReadonlyText, Rope, Text, TextSlice};
 use zi_textobject::motion::{self, Motion, MotionFlags};
@@ -1325,7 +1324,7 @@ impl Editor {
 
                 view.set_cursor_bytewise(
                     mode!(self),
-                    self.tree.view_area(view.id()),
+                    self.tree.view_size(view.id()),
                     buf,
                     start_byte_idx,
                     SetCursorFlags::empty(),
@@ -1434,21 +1433,21 @@ impl Editor {
         let line = self[view].cursor().line();
         let leading = text.line(line).map_or(0, |slice| slice.indent());
 
-        let tab_width = *self[buf].settings().tab_width.read();
-        match zi_indent::indent(zi_indent::Config { tab_width }, text, line) {
-            Indent::Bytes(bytes) => {
-                if leading == 0 && bytes == 0 {
-                    return Ok(());
-                }
-
-                let start_byte = text.line_to_byte(line);
-                let deltas =
-                    Deltas::new([Delta::new(start_byte..start_byte + leading, " ".repeat(bytes))]);
-                self.edit(buf, &deltas)?;
-                self.set_cursor(view, Point::new(line, bytes));
-                Ok(())
-            }
+        let settings = self[buf].settings();
+        let (tab_width, indent_settings) = (*settings.tab_width.read(), *settings.indent.read());
+        let indent =
+            line.checked_sub(1).and_then(|prev| text.line(prev)).map_or_else(String::new, |prev| {
+                crate::indent::newline_indent(&prev, tab_width, indent_settings)
+            });
+        if leading == 0 && indent.is_empty() {
+            return Ok(());
         }
+
+        let start_byte = text.line_to_byte(line);
+        let col = indent.len();
+        self.edit(buf, &Deltas::new([Delta::new(start_byte..start_byte + leading, indent)]))?;
+        self.set_cursor(view, Point::new(line, col));
+        Ok(())
     }
 
     fn get(&self, selector: impl Selector<ViewId>) -> (ViewId, BufferId) {
@@ -1653,10 +1652,10 @@ impl Editor {
                 buf.snapshot_cursor(start_point);
                 buf.snapshot(SnapshotFlags::empty());
             }
-            let area = self.tree.view_area(view.id());
+            let size = self.tree.view_size(view.id());
             view.set_cursor_bytewise(
                 target_mode,
-                area,
+                size,
                 buf,
                 buf.text().point_to_byte(start_point),
                 SetCursorFlags::empty(),
@@ -1665,10 +1664,10 @@ impl Editor {
         } else {
             let start_point = sel.start_point();
             let (view, buf) = self.db.view_and_buffer_mut(view);
-            let area = self.tree.view_area(view.id());
+            let size = self.tree.view_size(view.id());
             view.set_cursor_bytewise(
                 Mode::Normal,
-                area,
+                size,
                 buf,
                 buf.text().point_to_byte(start_point),
                 SetCursorFlags::empty(),
@@ -1726,10 +1725,10 @@ impl Editor {
                 let deltas = Deltas::new([Delta::insert_at(line_start_byte, content)]);
                 self.edit(buf, &deltas)?;
                 let (view, buf) = self.db.view_and_buffer_mut(view);
-                let area = self.tree.view_area(view.id());
+                let size = self.tree.view_size(view.id());
                 view.set_cursor_linewise(
                     mode!(self),
-                    area,
+                    size,
                     buf,
                     Point::new(cursor.line() + 1, 0),
                     SetCursorFlags::START_OF_LINE,
@@ -1865,13 +1864,13 @@ impl Editor {
             };
 
             let (view, buf) = self.db.view_and_buffer_mut(view);
-            let area = self.tree.view_area(view.id());
+            let size = self.tree.view_size(view.id());
             match new_cursor {
                 PointOrByte::Point(point) => {
-                    view.set_cursor_linewise(mode!(self), area, buf, point, flags)
+                    view.set_cursor_linewise(mode!(self), size, buf, point, flags)
                 }
                 PointOrByte::Byte(byte) => {
-                    view.set_cursor_bytewise(mode!(self), area, buf, byte, SetCursorFlags::empty())
+                    view.set_cursor_bytewise(mode!(self), size, buf, byte, SetCursorFlags::empty())
                 }
             };
         }
@@ -1907,7 +1906,7 @@ impl Editor {
                 self.search_state.hlsearch = false;
 
                 let text = buf.text();
-                let area = self.tree.view_area(view.id());
+                let size = self.tree.view_size(view.id());
                 let motion_flags = motion.motion_flags();
 
                 let mut flags = SetCursorFlags::empty();
@@ -1921,10 +1920,10 @@ impl Editor {
 
                 let point = match motion.motion(text, view.cursor().into()) {
                     PointOrByte::Point(point) => {
-                        view.set_cursor_linewise(mode!(self), area, buf, point, flags)
+                        view.set_cursor_linewise(mode!(self), size, buf, point, flags)
                     }
                     PointOrByte::Byte(byte) => {
-                        view.set_cursor_bytewise(mode!(self), area, buf, byte, flags)
+                        view.set_cursor_bytewise(mode!(self), size, buf, byte, flags)
                     }
                 };
                 Ok(point)
@@ -1980,14 +1979,14 @@ impl Editor {
         };
 
         for view in self.views_into_buf(buf) {
-            let area = self.tree.view_area(view);
+            let size = self.tree.view_size(view);
             let (view, buf) = self.db.view_and_buffer_mut(view);
             match cursor {
                 PointOrByte::Point(point) => {
-                    view.set_cursor_linewise(mode!(self), area, buf, point, SetCursorFlags::empty())
+                    view.set_cursor_linewise(mode!(self), size, buf, point, SetCursorFlags::empty())
                 }
                 PointOrByte::Byte(byte) => {
-                    view.set_cursor_bytewise(mode!(self), area, buf, byte, SetCursorFlags::empty())
+                    view.set_cursor_bytewise(mode!(self), size, buf, byte, SetCursorFlags::empty())
                 }
             };
         }
@@ -2106,8 +2105,8 @@ impl Editor {
     pub fn scroll_by(&mut self, selector: impl Selector<ViewId>, direction: Direction, amt: usize) {
         let view = selector.select(self);
         let (view, buf) = self.db.view_and_buffer_mut(view);
-        let area = self.tree.view_area(view.id());
-        view.scroll(mode!(self), area, buf, direction, amt);
+        let size = self.tree.view_size(view.id());
+        view.scroll(mode!(self), size, buf, direction, amt);
     }
 
     /// Scroll by the view's `scroll` setting, as vim's `<C-d>` and `<C-u>` do.
@@ -2134,8 +2133,8 @@ impl Editor {
         let moved = start.abs_diff(self[view].cursor().line());
 
         let (view, buf) = self.db.view_and_buffer_mut(view);
-        let area = self.tree.view_area(view.id());
-        view.move_cursor(mode!(self), area, buf, direction, amt.saturating_sub(moved));
+        let size = self.tree.view_size(view.id());
+        view.move_cursor(mode!(self), size, buf, direction, amt.saturating_sub(moved));
     }
 
     // Not sure if this should be public API
@@ -2207,8 +2206,8 @@ impl Editor {
 
     pub fn align_view(&mut self, selector: impl Selector<ViewId>, alignment: VerticalAlignment) {
         let view = selector.select(self);
-        let area = self.tree.view_area(view);
-        self.db.view_mut(view).align(area, alignment);
+        let size = self.tree.view_size(view);
+        self.db.view_mut(view).align(size, alignment);
     }
 
     pub fn jump_to(&mut self, loc: impl Into<Location>) {

@@ -3,9 +3,9 @@ use std::fmt;
 
 use stdx::iter::IteratorExt;
 use stdx::merge::Merge;
-use tui::{Rect, StatefulWidget, Widget as _};
+use tui::{Rect, StatefulWidget, ToTui as _, Widget as _};
 use zi_core::style::Style;
-use zi_core::{IteratorRangeExt, PointRange};
+use zi_core::{IteratorRangeExt, PointRange, Size};
 use zi_text::{AnyText, AnyTextSlice, PointRangeExt, Text, TextSlice};
 
 use super::{Editor, State};
@@ -130,7 +130,7 @@ impl Editor {
             .style(&theme)
             .unwrap_or_else(|| theme.default_style());
 
-        surface.set_style(area, background);
+        surface.set_style(area, background.to_tui());
         let number_width = self.render_view_content(area, surface, view);
         self[view].number_width.set(number_width as u16);
 
@@ -220,7 +220,7 @@ impl Editor {
             .flatten();
 
         let overlay_highlights = buf
-            .overlay_highlights(self, view, area.into())
+            .overlay_highlights(self, view, Size::new(area.width, area.height))
             .skip_while(|hl| hl.range.end().line() < line_offset)
             .filter_map(|hl| Some((hl.range, hl.id.style(&theme)?)));
 
@@ -262,7 +262,7 @@ impl Editor {
                     let default_style = theme.default_style();
                     // The merge is still necessary to fill in the missing fields in the style.
                     let style = default_style.merge(style.unwrap_or(default_style));
-                    (line, text, style.into())
+                    (line, text, style.to_tui())
                 },
             ),
         );

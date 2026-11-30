@@ -1,3 +1,4 @@
+mod convert;
 mod element;
 mod sequence;
 
@@ -55,6 +56,7 @@ impl DynFrame for TestFrame {
     fn set_cursor(&mut self, _x: u16, _y: u16) {}
 }
 
+pub use self::convert::ToTui;
 pub use self::element::Element;
 pub use self::sequence::ElementSeq;
 
