@@ -20,7 +20,7 @@ async fn search_switch_buffers() {
     cx.with(|editor| {
         assert!(editor.search("abc").map(zi::Match::range).eq([0..3, 4..7]));
 
-        let buf = editor.create_readonly_buffer("path", "abc".as_bytes());
+        let buf = editor.create_buffer("path", "abc", Default::default());
         editor.set_buffer(Active, buf);
 
         // switching buffers should recompute the search

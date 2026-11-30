@@ -110,6 +110,10 @@ impl<T: Entry, F: Send + Sync> BufferInternal for ExplorerBuffer<T, F> {
         &self.settings
     }
 
+    fn is_editable(&self) -> bool {
+        false
+    }
+
     fn text(&self) -> &(dyn AnyText + 'static) {
         &self.text
     }

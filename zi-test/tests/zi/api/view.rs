@@ -9,8 +9,8 @@ async fn jump_list() {
     let cx = new("").await;
     cx.with(|editor| {
         let loc_initial = editor.current_location();
-        let a = editor.create_readonly_buffer("a.txt", "aa".as_bytes());
-        let b = editor.create_readonly_buffer("b.txt", "bb".as_bytes());
+        let a = editor.create_buffer("a.txt", "aa", Default::default());
+        let b = editor.create_buffer("b.txt", "bb", Default::default());
 
         // NOTE: a=2v0 b=3v0
 

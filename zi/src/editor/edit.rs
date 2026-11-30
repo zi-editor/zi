@@ -73,7 +73,7 @@ impl Editor {
         let buf = selector.select(self);
         // Don't care if we're actually in insert mode, that's more a key binding namespace.
 
-        if *self[buf].settings().readonly.read() {
+        if self[buf].is_readonly() {
             return Err(EditError::Readonly);
         }
 

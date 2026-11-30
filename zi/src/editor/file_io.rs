@@ -204,7 +204,7 @@ impl Editor {
         };
 
         // Reopen readonly buffers in place when the caller requests a writable one.
-        if *self[buf].settings().readonly.read() && !flags.contains(OpenFlags::READONLY)
+        if self[buf].is_readonly() && !flags.contains(OpenFlags::READONLY)
             || flags.contains(OpenFlags::FORCE)
         {
             OpenPlan::Load { replace: Some(buf) }
@@ -236,7 +236,7 @@ impl Editor {
         let buf = selector.select(self);
 
         let buffer = &self[buf];
-        let readonly = *buffer.settings().readonly.read();
+        let readonly = buffer.is_readonly();
         let flags = buffer.flags();
         let url = buffer.url().clone();
         let path = buffer.file_path();

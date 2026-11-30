@@ -94,6 +94,15 @@ impl From<api::editor::VerticalAlignment> for zi::VerticalAlignment {
     }
 }
 
+impl From<api::editor::BufHidden> for zi::buffer::BufHidden {
+    fn from(value: api::editor::BufHidden) -> Self {
+        match value {
+            api::editor::BufHidden::Hide => Self::Hide,
+            api::editor::BufHidden::Wipe => Self::Wipe,
+        }
+    }
+}
+
 impl From<command::Arity> for zi::command::Arity {
     fn from(arity: command::Arity) -> Self {
         zi::command::Arity { min: arity.min, max: arity.max }

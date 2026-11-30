@@ -77,7 +77,7 @@ impl Editor {
             | State::ReplacePending => {
                 let view = selector.select(self);
                 let (view, buf) = self.db.view_and_buffer_mut(view);
-                if *buf.settings().readonly.read() {
+                if buf.is_readonly() {
                     return Err(EditError::Readonly);
                 }
 

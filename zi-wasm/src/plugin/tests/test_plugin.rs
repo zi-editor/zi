@@ -24,6 +24,7 @@ async fn smoke() -> anyhow::Result<()> {
                 commands: vec![
                     command("foo", 0..=1, CommandFlags::RANGE),
                     command("stale-view", 0..=0, CommandFlags::empty()),
+                    command("uneditable-readonly", 0..=0, CommandFlags::empty()),
                 ]
             }
         );
@@ -37,7 +38,20 @@ async fn smoke() -> anyhow::Result<()> {
             .await;
         assert_eq!(rust, [LanguageServiceId::new("test-ls")]);
 
+        let (readonly, buf_hidden) = client
+            .with(|editor| {
+                let buf = editor
+                    .buffers()
+                    .find(|buf| buf.text() == "one\ntwo\n")
+                    .expect("the plugin created a buffer");
+                (buf.is_readonly(), *buf.settings().buf_hidden.read())
+            })
+            .await;
+        assert!(readonly);
+        assert_eq!(buf_hidden, zi::buffer::BufHidden::Wipe);
+
         exec_ok(&mut store, &plugin, "foo", &["a"]).await?;
+        exec_ok(&mut store, &plugin, "uneditable-readonly", &[]).await?;
 
         lifecycle.call_shutdown(&mut store).await?;
         Ok(())

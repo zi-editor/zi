@@ -309,6 +309,10 @@ impl<P: Picker + Send + Sync> BufferInternal for PickerBuffer<P> {
         &self.settings
     }
 
+    fn is_editable(&self) -> bool {
+        true
+    }
+
     fn text(&self) -> &(dyn AnyText + 'static) {
         &self.text
     }

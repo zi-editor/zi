@@ -35,6 +35,10 @@ impl command::GuestHandler for CommandHandler {
                 use_closed_view();
                 Ok(())
             }
+            "uneditable-readonly" => {
+                clear_readonly_on_uneditable_buffer();
+                Ok(())
+            }
             _ => Err(CommandError::Message(format!("unexpected command: `{cmd}`"))),
         }
     }
@@ -48,6 +52,7 @@ impl lifecycle::Guest for Component {
         test_view_scroll_align_focus();
         test_mode();
         test_languages();
+        test_create_buffer();
 
         InitializeResult {
             commands: vec![
@@ -58,6 +63,11 @@ impl lifecycle::Guest for Component {
                 },
                 Command {
                     name: "stale-view".into(),
+                    arity: Arity { min: 0, max: 0 },
+                    opts: CommandFlags::empty(),
+                },
+                Command {
+                    name: "uneditable-readonly".into(),
                     arity: Arity { min: 0, max: 0 },
                     opts: CommandFlags::empty(),
                 },
@@ -108,6 +118,24 @@ fn test_buffer_apis() {
 
     let lines = buf.len_lines();
     assert!(lines >= 1);
+}
+
+fn test_create_buffer() {
+    let buf = create_buffer("[created]", "one\ntwo\n");
+    assert!(buf.exists());
+    assert_eq!(buf.get_file_path(), None);
+    assert_eq!(buf.len_lines(), 2);
+
+    assert_eq!(buf.set_readonly(false), Ok(()));
+    assert_eq!(buf.set_readonly(true), Ok(()));
+    buf.set_buf_hidden(BufHidden::Wipe);
+}
+
+fn clear_readonly_on_uneditable_buffer() {
+    open_file_explorer(".");
+    let buf = get_active_view().get_buffer();
+    assert_eq!(buf.set_readonly(true), Ok(()));
+    assert!(buf.set_readonly(false).is_err(), "the explorer's text can't be edited");
 }
 
 fn use_closed_view() {

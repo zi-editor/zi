@@ -52,6 +52,10 @@ impl BufferInternal for InspectorBuffer {
         &self.settings
     }
 
+    fn is_editable(&self) -> bool {
+        false
+    }
+
     fn text(&self) -> &(dyn AnyText + 'static) {
         &self.text
     }

@@ -1,9 +1,8 @@
-use std::ops::Deref;
 use std::path::Path;
 
 use ustr::Ustr;
 use zi_core::PointOrByte;
-use zi_text::{AnyText, ReadonlyText};
+use zi_text::{AnyText, Rope};
 
 use super::db::ViewQueries as _;
 use super::{Selector, mode};
@@ -11,8 +10,8 @@ use crate::buffer::{self, Buffer, InspectorBuffer, TextBuffer};
 use crate::namespace::NamespaceQueries as _;
 use crate::view::{ViewGroup, ViewGroupQueries as _};
 use crate::{
-    BufferId, Direction, Editor, Namespace, NamespaceId, Setting, VerticalAlignment, View,
-    ViewGroupId, ViewId, event, filetype,
+    BufferId, Direction, Editor, Namespace, NamespaceId, VerticalAlignment, View, ViewGroupId,
+    ViewId, event, filetype,
 };
 
 impl Editor {
@@ -210,22 +209,22 @@ impl Editor {
             .expect("the key was checked above"))
     }
 
-    // FIXME bad api, not general enough, just used for convenience for now.
-    #[doc(hidden)]
-    pub fn create_readonly_buffer(
+    /// A new editable text buffer named `name`, holding `text`, that no file backs.
+    pub fn create_buffer(
         &mut self,
-        path: impl AsRef<Path>,
-        s: impl Deref<Target = [u8]> + Send + Sync + 'static,
+        name: impl AsRef<Path>,
+        text: &str,
+        settings: buffer::Settings,
     ) -> BufferId {
         let theme = self.theme();
         let theme = theme.read();
         self.db.insert_buffer(|id| {
             Buffer::new(TextBuffer::new(
                 id,
-                buffer::Settings { readonly: Setting::new(true), ..Default::default() },
+                settings,
                 filetype!(text),
-                path,
-                ReadonlyText::new(s),
+                name,
+                Rope::from(text),
                 &theme,
                 None,
             ))

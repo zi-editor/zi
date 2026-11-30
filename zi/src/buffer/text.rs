@@ -14,6 +14,7 @@ pub struct TextBuffer<X> {
     /// The url of the file (effectively a cached copy of `Url::from_file_path(&self.path)`)
     file_url: Option<Url>,
     text: X,
+    editable: bool,
     language_id: FileType,
     syntax: Option<Box<dyn Syntax>>,
     highlight_map: HighlightMap,
@@ -103,6 +104,10 @@ impl<X: Text + Clone + Send + 'static> BufferInternal for TextBuffer<X> {
     }
 
     #[inline]
+    fn is_editable(&self) -> bool {
+        self.editable
+    }
+
     fn text(&self) -> &(dyn AnyText + 'static) {
         &self.text
     }
@@ -212,10 +217,7 @@ impl<X: Text + Clone> TextBuffer<X> {
             |_url| Url::parse(&format!("buffer://{}", path.display())).unwrap(),
         );
 
-        assert!(
-            text.as_text_mut().is_some() || *settings.readonly.read(),
-            "must set the readonly setting for readonly text implementations"
-        );
+        let editable = text.as_text_mut().is_some();
 
         // let mut syntax = match Syntax::for_file_type(ft) {
         //     Ok(syntax) => syntax,
@@ -242,6 +244,7 @@ impl<X: Text + Clone> TextBuffer<X> {
             url,
             file_url,
             text,
+            editable,
             syntax,
             language_id: ft,
             highlight_map,

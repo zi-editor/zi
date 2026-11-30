@@ -166,6 +166,33 @@ impl api::editor::HostBuffer for HostState {
         self.with_buffer(&buf, |editor, buf| editor.buffer(buf).text().len_lines() as u32).await
     }
 
+    async fn set_readonly(
+        &mut self,
+        buf: Resource<api::editor::Buffer>,
+        value: bool,
+    ) -> wasmtime::Result<Result<(), String>> {
+        self.with_buffer(&buf, move |editor, buf| {
+            let buf = editor.buffer(buf);
+            if !value && !buf.is_editable() {
+                return Err("the buffer's text can't be edited".to_owned());
+            }
+            buf.settings().readonly.write(value);
+            Ok(())
+        })
+        .await
+    }
+
+    async fn set_buf_hidden(
+        &mut self,
+        buf: Resource<api::editor::Buffer>,
+        value: api::editor::BufHidden,
+    ) -> wasmtime::Result<()> {
+        self.with_buffer(&buf, move |editor, buf| {
+            editor.buffer(buf).settings().buf_hidden.write(value.into());
+        })
+        .await
+    }
+
     #[expect(clippy::unused_async_trait_impl, reason = "keep resource removal deferred until poll")]
     async fn drop(&mut self, buf: Resource<api::editor::Buffer>) -> wasmtime::Result<()> {
         self.delete(buf)
@@ -214,6 +241,18 @@ impl api::editor::Host for HostState {
     async fn open_file_explorer(&mut self, path: String) -> wasmtime::Result<()> {
         self.client().with(move |editor| editor.open_file_explorer(path)).await;
         Ok(())
+    }
+
+    async fn create_buffer(
+        &mut self,
+        name: String,
+        text: String,
+    ) -> wasmtime::Result<Resource<api::editor::Buffer>> {
+        let buf = self
+            .client()
+            .with(move |editor| editor.create_buffer(name, &text, Default::default()))
+            .await;
+        self.push(buf)
     }
 }
 

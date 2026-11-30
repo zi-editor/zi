@@ -171,6 +171,16 @@ impl Buffer {
         self.inner.text()
     }
 
+    /// Whether the text can be edited at all, whatever the `readonly` setting says.
+    pub fn is_editable(&self) -> bool {
+        self.inner.is_editable()
+    }
+
+    /// Whether edits are refused: the `readonly` setting is on, or the text can't be edited.
+    pub fn is_readonly(&self) -> bool {
+        *self.inner.settings().readonly.read() || !self.inner.is_editable()
+    }
+
     pub fn file_url(&self) -> Option<&Url> {
         self.inner.file_url()
     }
@@ -354,6 +364,10 @@ pub(crate) trait BufferInternal: Send + Sync {
 
     fn text(&self) -> &(dyn AnyText + 'static);
 
+    /// Whether the text can be edited at all. The `readonly` setting can't make a buffer that
+    /// isn't editable accept edits. See [`Buffer::is_readonly`].
+    fn is_editable(&self) -> bool;
+
     fn settings(&self) -> &Settings;
 
     fn version(&self) -> u32;
@@ -491,6 +505,11 @@ impl BufferInternal for Box<dyn BufferInternal> {
     #[inline]
     fn flags(&self) -> BufferFlags {
         self.as_ref().flags()
+    }
+
+    #[inline]
+    fn is_editable(&self) -> bool {
+        self.as_ref().is_editable()
     }
 
     #[inline]
