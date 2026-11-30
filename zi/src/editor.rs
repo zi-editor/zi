@@ -708,10 +708,10 @@ impl Editor {
         tasks: Tasks,
         mut frontend: impl Frontend,
     ) -> io::Result<()> {
-        let result = self.event_loop(events, tasks, &mut frontend).await;
+        let res = self.event_loop(events, tasks, &mut frontend).await;
         frontend.stop();
         self.shutdown().await;
-        result
+        res
     }
 
     async fn event_loop(
