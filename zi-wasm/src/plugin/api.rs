@@ -172,12 +172,7 @@ impl api::editor::HostBuffer for HostState {
         value: bool,
     ) -> wasmtime::Result<Result<(), String>> {
         self.with_buffer(&buf, move |editor, buf| {
-            let buf = editor.buffer(buf);
-            if !value && !buf.supports_edits() {
-                return Err("the buffer's text doesn't support edits".to_owned());
-            }
-            buf.settings().readonly.write(value);
-            Ok(())
+            editor.buffer(buf).set_readonly(value).map_err(|err| err.to_string())
         })
         .await
     }

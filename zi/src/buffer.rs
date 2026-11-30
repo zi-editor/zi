@@ -55,6 +55,18 @@ bitflags::bitflags! {
 }
 
 /// Buffer local settings
+/// The buffer's text type doesn't support edits, so it can't stop being readonly.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EditsUnsupported;
+
+impl fmt::Display for EditsUnsupported {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "the buffer's text doesn't support edits")
+    }
+}
+
+impl std::error::Error for EditsUnsupported {}
+
 pub struct Settings {
     pub tab_width: Setting<u8>,
     pub indent: Setting<IndentSettings>,
@@ -179,6 +191,15 @@ impl Buffer {
     /// Whether edits are refused: the `readonly` setting is on, or the text doesn't support edits.
     pub fn is_readonly(&self) -> bool {
         *self.inner.settings().readonly.read() || !self.inner.supports_edits()
+    }
+
+    /// Set the `readonly` setting. Clearing it fails if the text doesn't support edits.
+    pub fn set_readonly(&self, readonly: bool) -> Result<(), EditsUnsupported> {
+        if !readonly && !self.inner.supports_edits() {
+            return Err(EditsUnsupported);
+        }
+        self.inner.settings().readonly.write(readonly);
+        Ok(())
     }
 
     pub fn file_url(&self) -> Option<&Url> {

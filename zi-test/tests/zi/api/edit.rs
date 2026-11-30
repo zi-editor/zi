@@ -191,6 +191,8 @@ async fn clearing_readonly_does_not_make_readonly_text_editable() -> zi::Result<
     let buf = cx.open(&path, zi::OpenFlags::READONLY).await?;
 
     cx.with(move |editor| {
+        assert_eq!(editor.buffer(buf).set_readonly(false), Err(zi::buffer::EditsUnsupported));
+        // Writing the setting directly doesn't make it editable either.
         editor.buffer(buf).settings().readonly.write(false);
         assert!(editor.buffer(buf).is_readonly());
 
@@ -210,11 +212,11 @@ async fn readonly_setting_toggles_on_an_editable_buffer() {
         let buf = editor.create_buffer("scratch", "abc\n", Default::default());
         editor.set_buffer(zi::Active, buf);
 
-        editor.buffer(buf).settings().readonly.write(true);
+        editor.buffer(buf).set_readonly(true).unwrap();
         assert!(matches!(editor.insert(zi::Active, "x"), Err(zi::EditError::Readonly)));
         assert_eq!(editor.text(buf), "abc\n");
 
-        editor.buffer(buf).settings().readonly.write(false);
+        editor.buffer(buf).set_readonly(false).unwrap();
         editor.insert(zi::Active, "x").unwrap();
         assert_eq!(editor.text(buf), "xabc\n");
     })
