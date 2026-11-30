@@ -26,6 +26,25 @@ pub const ID_BITS: u32 = 61;
 /// The largest mark id: ids must be at most this, the bits above it hold the mark's flags.
 pub const MAX_ID: u64 = (1 << ID_BITS) - 1;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InsertError {
+    /// The mark's range does not fit in the tree.
+    OutOfBounds { at: usize, width: usize, len: usize },
+}
+
+impl fmt::Display for InsertError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::OutOfBounds { at, width, len } => write!(
+                f,
+                "mark at {at} with width {width} is out of bounds of marktree of length {len}"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for InsertError {}
+
 pub trait MarkTreeId: Copy + Eq + From<u64> + Into<u64> + fmt::Debug + 'static {}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -389,10 +408,36 @@ impl<const N: usize, Id: MarkTreeId> MarkTree<Id, N> {
         })
     }
 
-    /// Inserts an item based on its byte position.
+    /// Starts building a mark at `at`, which `NewMark::insert` inserts.
+    pub fn new_mark(&mut self, at: usize, id: Id) -> NewMark<'_, Id, N> {
+        NewMark { tree: self, id, builder: MarkBuilder::new(at) }
+    }
+
+    /// Inserts a mark, replacing any mark with the same id.
     /// This does not affect `self.len()`.
-    pub fn insert(&mut self, at: usize, id: Id) -> Inserter<'_, Id, N> {
-        Inserter { tree: self, id, builder: MarkBuilder::new(at) }
+    /// If the mark does not fit in the tree, the tree is unchanged.
+    pub(crate) fn insert(&mut self, id: Id, mark: MarkBuilder) -> Result<(), InsertError> {
+        let n = self.len();
+        mark.check_bounds(n)?;
+
+        let raw = id.into();
+        if self.tree.summary().ids.contains(raw) {
+            self.delete(id).expect("summary contains the id");
+        }
+
+        let at = mark.at;
+        self.replace(at..at, Replacement::Keys(smallvec![Key::new(raw, mark.start_flags)]));
+        assert_eq!(self.len(), n, "first insertion should not change the length of the tree");
+
+        if mark.start_flags.contains(Flags::RANGE) {
+            assert!(mark.end_flags.contains(Flags::RANGE | Flags::END));
+            let at = at + mark.width;
+            self.replace(at..at, Replacement::Keys(smallvec![Key::new(raw, mark.end_flags)]));
+            assert_eq!(self.len(), n, "second insertion should not change the length of the tree");
+        }
+
+        self.assert_invariants();
+        Ok(())
     }
 
     /// Removes the items whose start point is in the given range (the same items `range` returns)
@@ -532,15 +577,21 @@ impl<const N: usize, Id: MarkTreeId> MarkTree<Id, N> {
     }
 }
 
-/// A builder for inserting an item into a `MarkTree`, inserts on drop.
+/// A mark being built for a `MarkTree`. Nothing is inserted until `insert` is called.
 #[derive(Debug)]
-pub struct Inserter<'a, Id: MarkTreeId, const N: usize> {
+#[must_use = "the mark is not inserted until `insert` is called"]
+pub struct NewMark<'a, Id: MarkTreeId, const N: usize> {
     tree: &'a mut MarkTree<Id, N>,
     id: Id,
     builder: MarkBuilder,
 }
 
-impl<Id: MarkTreeId, const N: usize> Inserter<'_, Id, N> {
+impl<Id: MarkTreeId, const N: usize> NewMark<'_, Id, N> {
+    pub fn width(mut self, width: usize) -> Self {
+        self.builder = self.builder.width(width);
+        self
+    }
+
     pub fn start_bias(mut self, bias: Bias) -> Self {
         self.builder = self.builder.start_bias(bias);
         self
@@ -551,47 +602,11 @@ impl<Id: MarkTreeId, const N: usize> Inserter<'_, Id, N> {
         self
     }
 
-    pub fn width(mut self, width: usize) -> Self {
-        self.builder = self.builder.width(width);
-        self
-    }
-}
-
-impl<Id: MarkTreeId, const N: usize> Drop for Inserter<'_, Id, N> {
-    fn drop(&mut self) {
-        let id = self.id.into();
-        let at = self.builder.at;
-        let n = self.tree.len();
-
-        assert!(
-            at + self.builder.width <= n,
-            "range {at}..{} out of bounds of marktree of length {n}",
-            at + self.builder.width,
-        );
-
-        if self.tree.tree.summary().ids.contains(id) {
-            self.tree.delete(id).unwrap();
-        }
-
-        self.tree
-            .replace(at..at, Replacement::Keys(smallvec![Key::new(id, self.builder.start_flags)]));
-        assert_eq!(self.tree.len(), n, "first insertion should not change the length of the tree");
-
-        if self.builder.start_flags.contains(Flags::RANGE) {
-            assert!(self.builder.end_flags.contains(Flags::RANGE | Flags::END));
-            let at = at + self.builder.width;
-            self.tree.replace(
-                at..at,
-                Replacement::Keys(smallvec![Key::new(id, self.builder.end_flags)]),
-            );
-            assert_eq!(
-                self.tree.len(),
-                n,
-                "second insertion should not change the length of the tree"
-            );
-        }
-
-        self.tree.assert_invariants();
+    /// Inserts the mark, replacing any mark with the same id.
+    /// If the mark does not fit in the tree, the tree is unchanged.
+    pub fn insert(self) -> Result<(), InsertError> {
+        let Self { tree, id, builder } = self;
+        tree.insert(id, builder)
     }
 }
 

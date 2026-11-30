@@ -1,7 +1,7 @@
 use std::ops::{Range, RangeBounds};
 
 use super::{Editor, Selector};
-use crate::{BufferId, Mark, MarkBuilder, MarkId, NamespaceId};
+use crate::{BufferId, Mark, MarkBuilder, MarkId, MarkInsertError, NamespaceId};
 
 impl Editor {
     #[inline]
@@ -29,7 +29,7 @@ impl Editor {
         selector: impl Selector<BufferId>,
         namespace: impl Selector<NamespaceId>,
         builder: MarkBuilder,
-    ) -> MarkId {
+    ) -> Result<MarkId, MarkInsertError> {
         let namespace = namespace.select(self);
         self.buffer_mut(selector).create_mark(namespace, builder)
     }

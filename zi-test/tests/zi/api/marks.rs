@@ -20,10 +20,10 @@ async fn marks() {
 
     cx.with(|editor| {
         let ns = editor.default_namespace();
-        let a = editor.create_mark(zi::Active, ns, zi::Mark::builder(2));
+        let a = editor.create_mark(zi::Active, ns, zi::Mark::builder(2)).unwrap();
         check_marks_eq(editor.marks(zi::Active, ..), [(ns, 2..2, a)]);
 
-        let b = editor.create_mark(zi::Active, ns, zi::Mark::builder(4));
+        let b = editor.create_mark(zi::Active, ns, zi::Mark::builder(4)).unwrap();
         check_marks_eq(editor.marks(zi::Active, ..), [(ns, 2..2, a), (ns, 4..4, b)]);
 
         editor.edit(zi::Active, &zi::deltas![0..1 => ""]).unwrap();
@@ -41,11 +41,33 @@ async fn create_and_delete_mark_many_times() {
     cx.with(|editor| {
         let ns = editor.default_namespace();
         for _ in 0..3000 {
-            let id = editor.create_mark(zi::Active, ns, zi::Mark::builder(2));
+            let id = editor.create_mark(zi::Active, ns, zi::Mark::builder(2)).unwrap();
             check_marks_eq(editor.marks(zi::Active, ..), [(ns, 2..2, id)]);
             editor.delete_mark(zi::Active, ns, id);
             check_marks_eq(editor.marks(zi::Active, ..), []);
         }
+    })
+    .await;
+
+    cx.cleanup().await;
+}
+
+#[tokio::test]
+async fn create_mark_out_of_bounds() {
+    let cx = new("abc").await;
+
+    cx.with(|editor| {
+        let ns = editor.default_namespace();
+        let a = editor.create_mark(zi::Active, ns, zi::Mark::builder(1)).unwrap();
+        assert_eq!(
+            editor.create_mark(zi::Active, ns, zi::Mark::builder(1).width(5)),
+            Err(zi::MarkInsertError::OutOfBounds { at: 1, width: 5, len: 4 })
+        );
+        assert_eq!(
+            editor.create_mark(zi::Active, ns, zi::Mark::builder(usize::MAX).width(1)),
+            Err(zi::MarkInsertError::OutOfBounds { at: usize::MAX, width: 1, len: 4 })
+        );
+        check_marks_eq(editor.marks(zi::Active, ..), [(ns, 1..1, a)]);
     })
     .await;
 

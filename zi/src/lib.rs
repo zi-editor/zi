@@ -60,6 +60,7 @@ pub use self::namespace::Namespace;
 pub use self::syntax::HighlightName;
 pub use self::syntax::{Syntax, Theme};
 pub use self::view::{VerticalAlignment, View};
+pub use zi_marktree::InsertError as MarkInsertError;
 
 pub type Error = anyhow::Error;
 pub type Result<T, E = Error> = std::result::Result<T, E>;

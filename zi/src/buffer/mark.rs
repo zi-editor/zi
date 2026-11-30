@@ -3,7 +3,7 @@ use std::ops::{Range, RangeBounds};
 
 use itertools::Itertools;
 use slotmap::{Key, KeyData, SlotMap};
-use zi_marktree::{Bias, MarkTree, MarkTreeId};
+use zi_marktree::{Bias, InsertError, MarkTree, MarkTreeId};
 use zi_text::Deltas;
 
 use super::Buffer;
@@ -17,19 +17,24 @@ slotmap::new_key_type! {
 impl Buffer {
     /// Create a new mark in the given namespace.
     /// Do not call this in a (100+ iteration) loop, it will be slow. Consider using `replace_marks` instead.
-    pub(crate) fn create_mark(&mut self, namespace: NamespaceId, builder: MarkBuilder) -> MarkId {
+    pub(crate) fn create_mark(
+        &mut self,
+        namespace: NamespaceId,
+        builder: MarkBuilder,
+    ) -> Result<MarkId, InsertError> {
         let n = self.text().len_bytes();
         self.marks.create(n, namespace, builder)
     }
 
     /// Replace all marks in the namespace.
     /// This is much more efficient than deleting all marks and inserting new ones one by one.
+    /// If any mark is out of bounds, the namespace's marks are unchanged.
     pub(crate) fn replace_marks(
         &mut self,
         namespace: NamespaceId,
         builders: impl IntoIterator<Item = MarkBuilder>,
-    ) {
-        self.marks.replace(self.text().len_bytes(), namespace, builders);
+    ) -> Result<(), InsertError> {
+        self.marks.replace(self.text().len_bytes(), namespace, builders)
     }
 
     pub(crate) fn clear_marks(&mut self, ns: NamespaceId, range: impl RangeBounds<usize>) {
@@ -74,21 +79,31 @@ impl PerNs {
         deltas.iter().for_each(|delta| self.tree.shift(delta.range(), delta.text().len()));
     }
 
-    fn replace(&mut self, text_len: usize, builders: impl IntoIterator<Item = MarkBuilder>) {
-        self.marks.clear();
-        self.tree = MarkTree::build(
+    fn replace(
+        &mut self,
+        text_len: usize,
+        builders: impl IntoIterator<Item = MarkBuilder>,
+    ) -> Result<(), InsertError> {
+        let mut marks = SlotMap::default();
+        let tree = MarkTree::build(
             text_len,
             builders.into_iter().map(|builder| {
-                let id = self.marks.insert_with_key(|id| builder.build(id));
+                let id = marks.insert_with_key(|id| builder.build(id));
                 (id, builder.builder)
             }),
-        );
+        )?;
+        self.marks = marks;
+        self.tree = tree;
+        Ok(())
     }
 
-    fn create(&mut self, builder: MarkBuilder) -> MarkId {
+    fn create(&mut self, builder: MarkBuilder) -> Result<MarkId, InsertError> {
         let id = self.marks.insert_with_key(|id| builder.build(id));
-        builder.builder.insert(&mut self.tree, id);
-        id
+        if let Err(err) = builder.builder.insert(&mut self.tree, id) {
+            self.marks.remove(id);
+            return Err(err);
+        }
+        Ok(id)
     }
 
     fn delete(&mut self, id: MarkId) -> Option<(Range<usize>, Mark)> {
@@ -130,7 +145,7 @@ impl Marks {
         text_len: usize,
         namespace: NamespaceId,
         builder: MarkBuilder,
-    ) -> MarkId {
+    ) -> Result<MarkId, InsertError> {
         self.namespaces.entry(namespace).or_insert_with(|| PerNs::new(text_len)).create(builder)
     }
 
@@ -139,11 +154,11 @@ impl Marks {
         text_len: usize,
         namespace: NamespaceId,
         builders: impl IntoIterator<Item = MarkBuilder>,
-    ) {
+    ) -> Result<(), InsertError> {
         self.namespaces
             .entry(namespace)
             .or_insert_with(|| PerNs::new(text_len))
-            .replace(text_len, builders);
+            .replace(text_len, builders)
     }
 
     pub fn delete(&mut self, ns: NamespaceId, id: MarkId) -> Option<(Range<usize>, Mark)> {
