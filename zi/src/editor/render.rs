@@ -277,20 +277,30 @@ impl Editor {
         theme: &'a Theme,
     ) -> impl Iterator<Item = (PointRange, Style)> + 'a {
         let matches = if self.search_state.hlsearch { self.search_state.matches() } else { &[] };
-        matches.iter().enumerate().filter_map(move |(i, mat)| {
-            let range = text.byte_range_to_point_range(&mat.byte_range);
-            if range.end().line() < line_offset {
-                return None;
-            }
+        matches
+            .iter()
+            .enumerate()
+            .filter_map(move |(i, mat)| {
+                let range = text.byte_range_to_point_range(&mat.byte_range);
+                if range.end().line() < line_offset {
+                    return None;
+                }
 
-            let hl_name = if self.search_state.current_match_idx() == i {
-                HighlightName::CURRENT_SEARCH
-            } else {
-                HighlightName::SEARCH
-            };
-            let style = self.highlight_id_by_name(hl_name).style(theme)?;
-            Some((range, style))
-        })
+                let hl_name = if self.search_state.current_match_idx() == i {
+                    HighlightName::CURRENT_SEARCH
+                } else {
+                    HighlightName::SEARCH
+                };
+                let style = self.highlight_id_by_name(hl_name).style(theme)?;
+                Some(
+                    range
+                        .explode(text)
+                        .filter(move |range| range.start().line() >= line_offset)
+                        .filter(|range| !range.is_empty())
+                        .map(move |range| (range, style)),
+                )
+            })
+            .flatten()
     }
 
     fn visual_highlights(
