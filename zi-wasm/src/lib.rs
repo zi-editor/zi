@@ -16,7 +16,10 @@ mod wit {
         },
         imports: { default: async | trappable },
         exports: { default: async },
-        with: {},
+        with: {
+            "zi:api/editor.view": ::zi::ViewId,
+            "zi:api/editor.buffer": ::zi::BufferId,
+        },
         additional_derives: [
             Clone,
             PartialEq,
