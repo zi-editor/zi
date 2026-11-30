@@ -18,6 +18,7 @@ mod diagnostics;
 mod fake_server;
 mod format;
 mod startup;
+mod status;
 mod sync;
 mod util;
 

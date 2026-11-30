@@ -39,6 +39,10 @@ impl command::GuestHandler for CommandHandler {
                 clear_readonly_without_edit_support();
                 Ok(())
             }
+            "scratch" => {
+                open_scratch();
+                Ok(())
+            }
             _ => Err(CommandError::Message(format!("unexpected command: `{cmd}`"))),
         }
     }
@@ -68,6 +72,11 @@ impl lifecycle::Guest for Component {
                 },
                 Command {
                     name: "readonly-without-edit-support".into(),
+                    arity: Arity { min: 0, max: 0 },
+                    opts: CommandFlags::empty(),
+                },
+                Command {
+                    name: "scratch".into(),
                     arity: Arity { min: 0, max: 0 },
                     opts: CommandFlags::empty(),
                 },
@@ -175,12 +184,47 @@ fn test_languages() {
         language::add("rust", &["test-ls"]),
         Err("language server `test-ls` for language `rust` is not defined".into())
     );
-    lsp::add_server("test-ls", lsp::Server { command: "test-ls", args: &["--stdio"] });
+    lsp::add_server("test-ls", lsp::ServerParam { command: "test-ls", args: &["--stdio"] });
     assert_eq!(
         language::add("rust", &["test-ls", "test-ls"]),
         Err("language server `test-ls` is listed more than once for language `rust`".into())
     );
     language::add("rust", &["test-ls"]).unwrap();
+
+    let services = lsp::get_services();
+    assert_eq!(
+        services,
+        [lsp::LanguageServiceStatus {
+            id: "test-ls".into(),
+            state: lsp::LanguageServiceState::NotStarted,
+            command: Some(lsp::ServerResult {
+                command: "test-ls".into(),
+                args: vec!["--stdio".into()]
+            }),
+            filetypes: vec!["rust".into()],
+        }]
+    );
+}
+
+fn open_scratch() {
+    let view = get_active_view();
+    let original = view.get_buffer().get_file_path();
+    let buffers = get_buffers().len();
+
+    let buf = create_buffer("[scratch]", "three\nfour\n");
+    buf.set_buf_hidden(BufHidden::Wipe);
+    assert_eq!(buf.get_file_path(), None, "a scratch buffer is not backed by a file");
+    assert_eq!(buf.get_filetype(), "text");
+    assert_eq!(buf.len_lines(), 2);
+    assert_eq!(get_buffers().len(), buffers + 1);
+
+    let split = view.split(Direction::Up);
+    split.set_buffer(&buf);
+    assert_eq!(get_active_view().get_buffer().len_lines(), 2);
+    assert_eq!(view.get_buffer().get_file_path(), original);
+
+    split.close();
+    assert!(!buf.exists(), "a scratch buffer is removed once no view shows it");
 }
 
 impl dependency::Guest for Component {

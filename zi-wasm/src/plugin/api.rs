@@ -125,6 +125,37 @@ impl api::editor::HostView for HostState {
         self.with_view(&view, Editor::focus).await
     }
 
+    async fn split(
+        &mut self,
+        view: Resource<api::editor::View>,
+        direction: api::editor::Direction,
+    ) -> wasmtime::Result<Resource<api::editor::View>> {
+        let direction = zi::Direction::from(direction);
+        let new = self
+            .with_view(&view, move |editor, view| {
+                editor.split(view, direction, zi::Constraint::Fill(1))
+            })
+            .await?;
+        Ok(self.push_view(new))
+    }
+
+    async fn set_buffer(
+        &mut self,
+        view: Resource<api::editor::View>,
+        buf: Resource<api::editor::Buffer>,
+    ) -> wasmtime::Result<()> {
+        let buf = self.buffer_id(&buf)?;
+        self.with_view(&view, move |editor, view| {
+            if editor.has_buffer(buf) {
+                editor.set_buffer(view, buf);
+                Ok(())
+            } else {
+                Err(wasmtime::Error::msg(format!("buffer {buf:?} no longer exists")))
+            }
+        })
+        .await?
+    }
+
     #[expect(clippy::unused_async_trait_impl, reason = "keep resource removal deferred until poll")]
     async fn drop(&mut self, view: Resource<api::editor::View>) -> wasmtime::Result<()> {
         self.delete(view)
@@ -188,6 +219,13 @@ impl api::editor::HostBuffer for HostState {
         .await
     }
 
+    async fn get_filetype(
+        &mut self,
+        buf: Resource<api::editor::Buffer>,
+    ) -> wasmtime::Result<String> {
+        self.with_buffer(&buf, |editor, buf| editor.buffer(buf).file_type().to_string()).await
+    }
+
     #[expect(clippy::unused_async_trait_impl, reason = "keep resource removal deferred until poll")]
     async fn drop(&mut self, buf: Resource<api::editor::Buffer>) -> wasmtime::Result<()> {
         self.delete(buf)
@@ -238,6 +276,14 @@ impl api::editor::Host for HostState {
         Ok(())
     }
 
+    async fn get_buffers(&mut self) -> wasmtime::Result<Vec<Resource<api::editor::Buffer>>> {
+        let bufs = self
+            .client()
+            .with(|editor| editor.buffers().map(zi::buffer::Buffer::id).collect::<Vec<_>>())
+            .await;
+        Ok(bufs.into_iter().map(|buf| self.push(buf)).collect())
+    }
+
     async fn create_buffer(
         &mut self,
         name: String,
@@ -271,6 +317,11 @@ impl api::lsp::Host for HostState {
             })
             .await;
         Ok(())
+    }
+
+    async fn get_services(&mut self) -> wasmtime::Result<Vec<api::lsp::LanguageServiceStatus>> {
+        let services = self.client().with(|editor| editor.language_services()).await;
+        Ok(services.into_iter().map(Into::into).collect())
     }
 }
 
