@@ -1,6 +1,7 @@
 use bindings::exports::zi::api::command::{self, Arity, Command, CommandError, CommandFlags};
 use bindings::exports::zi::api::{dependency, lifecycle};
-use bindings::zi::api::editor::{self, LanguageServer, Mode};
+use bindings::zi::api::editor::{self, Mode};
+use bindings::zi::api::{language, lsp};
 
 #[allow(warnings)]
 mod bindings {
@@ -23,14 +24,14 @@ impl lifecycle::Guest for Plugin {
     fn initialize() -> lifecycle::InitializeResult {
         let servers = ["test-ls".to_owned()];
         assert_eq!(
-            editor::add_language("typescript", &servers),
+            language::add("typescript", &servers),
             Err("language server `test-ls` for language `typescript` is not defined".into())
         );
-        editor::add_language_server(
+        lsp::add_server(
             "test-ls",
-            &LanguageServer { command: "test-ls".into(), args: vec!["--stdio".into()] },
+            &lsp::Server { command: "test-ls".into(), args: vec!["--stdio".into()] },
         );
-        editor::add_language("typescript", &servers).unwrap();
+        language::add("typescript", &servers).unwrap();
 
         lifecycle::InitializeResult {
             commands: vec![Command {

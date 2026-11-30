@@ -2,6 +2,7 @@ use api::command::{self, Arity, Command, CommandError, CommandFlags};
 use api::dependency;
 use api::lifecycle::{self, InitializeResult};
 use bindings::zi::api::editor::*;
+use bindings::zi::api::{language, lsp};
 
 use self::bindings::exports::zi::api;
 
@@ -143,15 +144,15 @@ fn test_mode() {
 
 fn test_languages() {
     assert_eq!(
-        add_language("rust", &["test-ls"]),
+        language::add("rust", &["test-ls"]),
         Err("language server `test-ls` for language `rust` is not defined".into())
     );
-    add_language_server("test-ls", LanguageServer { command: "test-ls", args: &["--stdio"] });
+    lsp::add_server("test-ls", lsp::Server { command: "test-ls", args: &["--stdio"] });
     assert_eq!(
-        add_language("rust", &["test-ls", "test-ls"]),
+        language::add("rust", &["test-ls", "test-ls"]),
         Err("language server `test-ls` is listed more than once for language `rust`".into())
     );
-    add_language("rust", &["test-ls"]).unwrap();
+    language::add("rust", &["test-ls"]).unwrap();
 }
 
 impl dependency::Guest for Component {

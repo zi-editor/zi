@@ -1,4 +1,6 @@
-import { addLanguage, addLanguageServer, getMode, setMode } from "zi:api/editor";
+import { getMode, setMode } from "zi:api/editor";
+import * as language from "zi:api/language";
+import * as lsp from "zi:api/lsp";
 
 /** @type {typeof import("zi:api/plugin").dependency} */
 export const dependency = {
@@ -10,8 +12,8 @@ export const dependency = {
 export const lifecycle = {
   initialize() {
     try {
-      addLanguage("typescript", ["test-ls"]);
-      throw new Error("expected `addLanguage` with an undefined server to fail");
+      language.add("typescript", ["test-ls"]);
+      throw new Error("expected `language.add` with an undefined server to fail");
     } catch (err) {
       const payload = /** @type {{ payload?: unknown }} */ (err).payload;
       if (payload !== "language server `test-ls` for language `typescript` is not defined") {
@@ -19,8 +21,8 @@ export const lifecycle = {
       }
     }
 
-    addLanguageServer("test-ls", { command: "test-ls", args: ["--stdio"] });
-    addLanguage("typescript", ["test-ls"]);
+    lsp.addServer("test-ls", { command: "test-ls", args: ["--stdio"] });
+    language.add("typescript", ["test-ls"]);
 
     return { commands: [{ name: "insert-mode", arity: { min: 0, max: 0 }, opts: {} }] };
   },

@@ -217,25 +217,21 @@ impl api::editor::Host for HostState {
         self.client().with(move |editor| editor.open_file_explorer(path)).await;
         Ok(())
     }
+}
 
-    async fn set_option(
-        &mut self,
-        key: String,
-        value: String,
-    ) -> wasmtime::Result<Result<(), String>> {
+impl api::options::Host for HostState {
+    async fn set(&mut self, key: String, value: String) -> wasmtime::Result<Result<(), String>> {
         Ok(self
             .client()
             .with(move |editor| command::set_option(editor, &key, &value))
             .await
             .map_err(|e| e.to_string()))
     }
+}
 
-    async fn add_language_server(
-        &mut self,
-        id: String,
-        server: api::editor::LanguageServer,
-    ) -> wasmtime::Result<()> {
-        let api::editor::LanguageServer { command, args } = server;
+impl api::lsp::Host for HostState {
+    async fn add_server(&mut self, id: String, server: api::lsp::Server) -> wasmtime::Result<()> {
+        let api::lsp::Server { command, args } = server;
         let server = LanguageServerConfig::new(command, args.into_iter().map(Into::into));
         self.client()
             .with(move |editor| {
@@ -244,8 +240,10 @@ impl api::editor::Host for HostState {
             .await;
         Ok(())
     }
+}
 
-    async fn add_language(
+impl api::language::Host for HostState {
+    async fn add(
         &mut self,
         filetype: String,
         language_servers: Vec<String>,
