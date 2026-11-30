@@ -17,11 +17,8 @@ build-grammars:
     mkdir -p target
     nix build --out-link {{grammar-output}} .#grammars
 
-install-grammars:
+install-grammars: build-grammars
     @set -eu; \
-    if [ ! -d "{{grammar-output}}" ]; then \
-        echo "Run just build-grammars before installing grammars." >&2; exit 1; \
-    fi; \
     grammar_dir="${ZI_GRAMMAR_DIR:-}"; \
     if [ -z "$grammar_dir" ] || [ "$grammar_dir" = "${ZI_NIX_GRAMMAR_DIR:-}" ]; then \
         case "${XDG_DATA_HOME:-}" in \
@@ -44,6 +41,8 @@ test *FLAGS:
 install *FLAGS:
     cargo install --locked --path zi-term {{FLAGS}}
     cargo install --locked --path zi-plugin {{FLAGS}}
+
+install-all: install-plugins install-grammars install
 
 # Test coverage, e.g. `just coverage -p zi-text --html --open`. Needs the dev shell.
 coverage +FLAGS="--workspace --exclude plugin-*":
