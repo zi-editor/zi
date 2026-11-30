@@ -42,7 +42,7 @@ pub use self::completion::CompletionProvider;
 pub use self::config::Setting;
 pub use self::editor::visual::Selection;
 pub use self::editor::{
-    Active, Backend, Client, DummyBackend, EditError, Editor, Match, OpenFlags, Register,
+    Active, Backend, Client, DummyBackend, EditError, Editor, Frontend, Match, OpenFlags, Register,
     RegisterKind, SaveFlags, Tasks, db,
 };
 pub(crate) use self::jump::JumpList;

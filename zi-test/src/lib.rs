@@ -156,7 +156,7 @@ impl IntoFuture for TestContextBuilder {
 
             let client = editor.client();
             let handle = tokio::spawn(async move {
-                editor.run(futures_util::stream::empty(), tasks, |_editor| Ok(())).await.unwrap();
+                editor.run(futures_util::stream::empty(), tasks, ()).await.unwrap();
             });
 
             TestContext {

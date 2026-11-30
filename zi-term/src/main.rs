@@ -2,7 +2,7 @@ use std::backtrace::Backtrace;
 use std::io;
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::sync::Arc;
+use std::sync::OnceLock;
 
 use clap::Parser;
 use crossterm::event::EventStream;
@@ -76,19 +76,30 @@ async fn main() -> anyhow::Result<ExitCode> {
     #[cfg(not(unix))]
     let signal = std::future::pending();
 
+    static PANICKED: Notify = Notify::const_new();
+    static EXIT_CODE: OnceLock<u8> = OnceLock::new();
+
     let (panic_tx, panic_rx) = std::sync::mpsc::sync_channel(1);
-    let panicked = Arc::new(Notify::new());
-    let notify_panic = Arc::clone(&panicked);
     let previous_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         use std::sync::mpsc::TrySendError;
 
         match panic_tx.try_send((info.to_string(), Backtrace::capture())) {
-            Ok(()) => notify_panic.notify_one(),
+            Ok(()) => PANICKED.notify_one(),
             Err(TrySendError::Full(_)) => {}
             Err(TrySendError::Disconnected(_)) => previous_hook(info),
         }
     }));
+
+    let client = editor.client();
+    tokio::spawn(async move {
+        let code = tokio::select! {
+            () = PANICKED.notified() => 101,
+            code = signal => code,
+        };
+        _ = EXIT_CODE.set(code);
+        client.quit().await;
+    });
 
     let mut app = zi_term::App::new(term, panic_rx)?;
     app.enter()?;
@@ -118,14 +129,7 @@ async fn main() -> anyhow::Result<ExitCode> {
 
     tokio::task::yield_now().await;
 
-    let mut status = ExitCode::SUCCESS;
-    let shutdown = async {
-        status = ExitCode::from(tokio::select! {
-            () = panicked.notified() => 101,
-            code = signal => code,
-        });
-    };
-    app.run(&mut editor, events, tasks, shutdown).await?;
+    app.run(&mut editor, events, tasks).await?;
 
-    Ok(status)
+    Ok(ExitCode::from(EXIT_CODE.get().copied().unwrap_or(0)))
 }
