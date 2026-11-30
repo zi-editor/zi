@@ -10,7 +10,7 @@ use crate::wit::zi::api;
 
 impl api::editor::HostView for HostState {
     async fn exists(&mut self, view: Resource<api::editor::View>) -> wasmtime::Result<bool> {
-        let view = self.view_id(&view)?;
+        let view = self.get(&view)?;
         Ok(self.client().with(move |editor| editor.has_view(view)).await)
     }
 
@@ -19,7 +19,7 @@ impl api::editor::HostView for HostState {
         view: Resource<api::editor::View>,
     ) -> wasmtime::Result<Resource<api::editor::Buffer>> {
         let buf_id = self.with_view(&view, |editor, view| editor.view(view).buffer()).await?;
-        Ok(self.push_buffer(buf_id))
+        self.push(buf_id)
     }
 
     async fn get_cursor(
@@ -41,7 +41,7 @@ impl api::editor::HostView for HostState {
     }
 
     async fn close(&mut self, view: Resource<api::editor::View>) -> wasmtime::Result<()> {
-        let view_id = self.view_id(&view)?;
+        let view_id = self.get(&view)?;
         command::close_view(self.client(), view_id).await;
         Ok(())
     }
@@ -127,14 +127,13 @@ impl api::editor::HostView for HostState {
 
     #[expect(clippy::unused_async_trait_impl, reason = "keep resource removal deferred until poll")]
     async fn drop(&mut self, view: Resource<api::editor::View>) -> wasmtime::Result<()> {
-        self.forget_view(&view);
-        Ok(())
+        self.delete(view)
     }
 }
 
 impl api::editor::HostBuffer for HostState {
     async fn exists(&mut self, buf: Resource<api::editor::Buffer>) -> wasmtime::Result<bool> {
-        let buf = self.buffer_id(&buf)?;
+        let buf = self.get(&buf)?;
         Ok(self.client().with(move |editor| editor.has_buffer(buf)).await)
     }
 
@@ -169,8 +168,7 @@ impl api::editor::HostBuffer for HostState {
 
     #[expect(clippy::unused_async_trait_impl, reason = "keep resource removal deferred until poll")]
     async fn drop(&mut self, buf: Resource<api::editor::Buffer>) -> wasmtime::Result<()> {
-        self.forget_buffer(&buf);
-        Ok(())
+        self.delete(buf)
     }
 }
 
@@ -193,7 +191,7 @@ impl api::editor::Host for HostState {
 
     async fn get_active_view(&mut self) -> wasmtime::Result<Resource<api::editor::View>> {
         let view_id = self.client().with(|editor| editor.view(Active).id()).await;
-        Ok(self.push_view(view_id))
+        self.push(view_id)
     }
 
     async fn save_all(&mut self, force: bool) -> wasmtime::Result<Result<(), String>> {
