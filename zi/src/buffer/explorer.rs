@@ -110,7 +110,7 @@ impl<T: Entry, F: Send + Sync> BufferInternal for ExplorerBuffer<T, F> {
         &self.settings
     }
 
-    fn is_editable(&self) -> bool {
+    fn supports_edits(&self) -> bool {
         false
     }
 

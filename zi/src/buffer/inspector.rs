@@ -52,7 +52,7 @@ impl BufferInternal for InspectorBuffer {
         &self.settings
     }
 
-    fn is_editable(&self) -> bool {
+    fn supports_edits(&self) -> bool {
         false
     }
 

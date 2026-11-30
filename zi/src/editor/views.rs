@@ -209,7 +209,7 @@ impl Editor {
             .expect("the key was checked above"))
     }
 
-    /// A new editable text buffer named `name`, holding `text`, that no file backs.
+    /// A new text buffer named `name`, holding `text`, that no file backs. Its text supports edits.
     pub fn create_buffer(
         &mut self,
         name: impl AsRef<Path>,

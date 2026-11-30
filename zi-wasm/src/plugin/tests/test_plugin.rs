@@ -24,7 +24,7 @@ async fn smoke() -> anyhow::Result<()> {
                 commands: vec![
                     command("foo", 0..=1, CommandFlags::RANGE),
                     command("stale-view", 0..=0, CommandFlags::empty()),
-                    command("uneditable-readonly", 0..=0, CommandFlags::empty()),
+                    command("readonly-without-edit-support", 0..=0, CommandFlags::empty()),
                 ]
             }
         );
@@ -51,7 +51,7 @@ async fn smoke() -> anyhow::Result<()> {
         assert_eq!(buf_hidden, zi::buffer::BufHidden::Wipe);
 
         exec_ok(&mut store, &plugin, "foo", &["a"]).await?;
-        exec_ok(&mut store, &plugin, "uneditable-readonly", &[]).await?;
+        exec_ok(&mut store, &plugin, "readonly-without-edit-support", &[]).await?;
 
         lifecycle.call_shutdown(&mut store).await?;
         Ok(())

@@ -113,7 +113,7 @@ interface editor {
     open-jump-list: func();
     open-file-explorer: func(path: string);
 
-    /// A new editable buffer named `name` holding `text`, that no file backs.
+    /// A new buffer named `name` holding `text`, that no file backs. Its text supports edits.
     create-buffer: func(name: string, text: string) -> buffer;
 
     enum direction {
@@ -164,7 +164,7 @@ interface editor {
         get-file-path: func() -> option<string>;
         get-flags: func() -> buffer-flags;
         len-lines: func() -> u32;
-        /// Fails if `value` is false and the buffer's text can't be edited.
+        /// Fails if `value` is false and the buffer's text doesn't support edits.
         set-readonly: func(value: bool) -> result<_, string>;
         set-buf-hidden: func(value: buf-hidden);
     }

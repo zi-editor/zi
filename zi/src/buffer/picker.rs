@@ -309,7 +309,7 @@ impl<P: Picker + Send + Sync> BufferInternal for PickerBuffer<P> {
         &self.settings
     }
 
-    fn is_editable(&self) -> bool {
+    fn supports_edits(&self) -> bool {
         true
     }
 

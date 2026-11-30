@@ -35,8 +35,8 @@ impl command::GuestHandler for CommandHandler {
                 use_closed_view();
                 Ok(())
             }
-            "uneditable-readonly" => {
-                clear_readonly_on_uneditable_buffer();
+            "readonly-without-edit-support" => {
+                clear_readonly_without_edit_support();
                 Ok(())
             }
             _ => Err(CommandError::Message(format!("unexpected command: `{cmd}`"))),
@@ -67,7 +67,7 @@ impl lifecycle::Guest for Component {
                     opts: CommandFlags::empty(),
                 },
                 Command {
-                    name: "uneditable-readonly".into(),
+                    name: "readonly-without-edit-support".into(),
                     arity: Arity { min: 0, max: 0 },
                     opts: CommandFlags::empty(),
                 },
@@ -131,11 +131,11 @@ fn test_create_buffer() {
     buf.set_buf_hidden(BufHidden::Wipe);
 }
 
-fn clear_readonly_on_uneditable_buffer() {
+fn clear_readonly_without_edit_support() {
     open_file_explorer(".");
     let buf = get_active_view().get_buffer();
     assert_eq!(buf.set_readonly(true), Ok(()));
-    assert!(buf.set_readonly(false).is_err(), "the explorer's text can't be edited");
+    assert!(buf.set_readonly(false).is_err(), "the explorer's text doesn't support edits");
 }
 
 fn use_closed_view() {
