@@ -1,15 +1,15 @@
 use std::any::Any;
 use std::future::Future;
-use std::pin::{Pin, pin};
+use std::ops::Deref;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::Duration;
 use std::{fmt, io, mem};
 
 use anyhow::anyhow;
-use futures_util::stream::FuturesUnordered;
+use futures_util::stream::{self, FuturesUnordered};
 use futures_util::{Stream, StreamExt};
-use tokio::select;
 use tokio::sync::mpsc::{Receiver, Sender, UnboundedReceiver, UnboundedSender};
 use tokio::sync::{Notify, oneshot};
 use zi_input::Event;
@@ -100,6 +100,30 @@ pub struct Tasks {
     pub(super) notify_redraw: &'static Notify,
 }
 
+const MAX_EVENTS_PER_FRAME: usize = 32;
+
+enum Work {
+    Input(io::Result<Event>),
+    Redraw,
+    Callback(Result<EditorCallback>),
+    Request(Request),
+    PluginExit(Result<Result<()>, tokio::task::JoinError>),
+    Quit,
+}
+
+fn notifications(
+    notify: impl Deref<Target = Notify>,
+    work: impl Fn() -> Work,
+) -> impl Stream<Item = Work> {
+    stream::unfold(notify, move |notify| {
+        let work = work();
+        async move {
+            notify.notified().await;
+            Some((work, notify))
+        }
+    })
+}
+
 fn callback<R: Send + 'static>(
     tx: &CallbacksSender,
     desc: impl fmt::Display + Send + 'static,
@@ -158,15 +182,6 @@ impl Editor {
         futures_util::future::join_all(shutdowns).await;
     }
 
-    fn should_quit(&self) -> bool {
-        if self.tree.is_empty() {
-            self.notify_quit.notify_one();
-            return true;
-        }
-
-        false
-    }
-
     #[doc(hidden)]
     pub async fn test_run(mut self, tasks: Tasks) -> io::Result<()> {
         self.run(futures_util::stream::empty(), tasks, ()).await
@@ -174,7 +189,7 @@ impl Editor {
 
     pub async fn run(
         &mut self,
-        events: impl Stream<Item = io::Result<Event>>,
+        events: impl Stream<Item = io::Result<Event>> + Send,
         tasks: Tasks,
         mut frontend: impl Frontend,
     ) -> io::Result<()> {
@@ -186,7 +201,7 @@ impl Editor {
 
     async fn event_loop(
         &mut self,
-        events: impl Stream<Item = io::Result<Event>>,
+        events: impl Stream<Item = io::Result<Event>> + Send,
         Tasks { requests, callbacks, notify_redraw }: Tasks,
         frontend: &mut impl Frontend,
     ) -> io::Result<()> {
@@ -194,37 +209,38 @@ impl Editor {
 
         frontend.render(self)?;
 
-        let mut plugin_manager_handles = self
+        let plugin_manager_handles = self
             .plugin_managers
             .values()
             .cloned()
             .map(|m| tokio::spawn(m.start(self.client())))
-            .collect::<FuturesUnordered<_>>()
-            .fuse();
+            .collect::<FuturesUnordered<_>>();
 
-        let mut requests = pin!(requests.fuse().peekable());
-        let mut callbacks = pin!(callbacks.buffer_unordered(128).peekable());
+        let mut work = stream::select_all([
+            events.map(Work::Input).boxed(),
+            notifications(notify_redraw, || Work::Redraw).boxed(),
+            callbacks.buffer_unordered(128).map(Work::Callback).boxed(),
+            requests.map(Work::Request).boxed(),
+            plugin_manager_handles.map(Work::PluginExit).boxed(),
+            notifications(Arc::clone(&self.notify_quit), || Work::Quit).boxed(),
+        ])
+        .ready_chunks(MAX_EVENTS_PER_FRAME);
 
-        let mut events = pin!(events);
-        loop {
-            select! {
-                biased;
-                Some(event) = events.next() => self.handle_input(event?),
-                () = notify_redraw.notified() => tracing::trace!("redrawing due to request"),
-                result = callbacks.select_next_some() => self.handle_callback_result(result),
-                req = requests.select_next_some() => {
+        while let Some(batch) = work.next().await {
+            for item in batch {
+                match item {
+                    Work::Input(event) => self.handle_input(event?),
+                    Work::Redraw => tracing::trace!("redrawing due to request"),
+                    Work::Callback(res) => self.handle_callback_result(res),
                     // If the receiver dropped then we just ignore the request.
-                    let _ = req.tx.send((req.f)(self));
-                },
-                Some(result) = plugin_manager_handles.next() => self.handle_plugin_exit(result),
-                // Put the quit case last to ensure we handle all events first
-                () = self.notify_quit.notified() => break,
-            }
+                    Work::Request(req) => drop(req.tx.send((req.f)(self))),
+                    Work::PluginExit(res) => self.handle_plugin_exit(res),
+                    Work::Quit => return Ok(()),
+                }
 
-            // Don't immediately break here as we want to finish handling any events first
-            if self.should_quit() {
-                // TODO if we don't break here some assertions fail
-                break;
+                if self.tree.is_empty() {
+                    return Ok(());
+                }
             }
 
             frontend.render(self)?;

@@ -39,7 +39,7 @@ impl<B: Backend<Error = io::Error> + io::Write> App<B> {
     pub async fn run(
         self,
         editor: &mut Editor,
-        events: impl Stream<Item = io::Result<Event>>,
+        events: impl Stream<Item = io::Result<Event>> + Send,
         tasks: zi::Tasks,
     ) -> io::Result<()> {
         editor.run(events, tasks, self).await
