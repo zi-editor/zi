@@ -1,5 +1,6 @@
 mod completion;
 
+mod client;
 mod config;
 mod count;
 pub(crate) mod cursor;
@@ -9,6 +10,7 @@ mod diagnostics;
 mod dot;
 mod edit;
 mod errors;
+mod event_loop;
 mod events;
 mod file_io;
 mod input;
@@ -21,7 +23,6 @@ mod paste;
 mod pickers;
 mod register;
 mod render;
-mod run;
 mod search;
 mod state;
 mod text_object;
@@ -44,19 +45,21 @@ use ustr::Ustr;
 use zi_core::{PointRange, Size};
 use zi_text::{ReadonlyText, Rope, Text};
 
+pub use self::client::Client;
+use self::client::Request;
 use self::config::Settings;
 use self::count::Count;
 use self::db::Db;
 use self::diagnostics::BufferDiagnostics;
 use self::dot::Dot;
 pub use self::errors::EditError;
+pub use self::event_loop::Tasks;
+use self::event_loop::{
+    CallbacksSender, ChannelStream, UnboundedChannelStream, callback_with_timeout,
+};
 use self::input::PendingFind;
 use self::register::Registers;
 pub use self::register::{Register, RegisterKind};
-use self::run::{
-    CallbacksSender, ChannelStream, Request, UnboundedChannelStream, callback_with_timeout,
-};
-pub use self::run::{Client, Tasks};
 pub use self::search::Match;
 use self::search::SearchState;
 use self::state::State;
