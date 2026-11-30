@@ -888,32 +888,6 @@ impl Editor {
         }
     }
 
-    /// The digit `key` types into the count. As in vim, a count is read before the keymap sees
-    /// the key, and `0` only continues a count.
-    fn count_digit(&mut self, mode: Mode, key: &KeyEvent) -> Option<u8> {
-        match mode {
-            Mode::Normal
-            | Mode::OperatorPending(_)
-            | Mode::Visual
-            | Mode::VisualLine
-            | Mode::VisualBlock => {}
-            Mode::Insert | Mode::Command | Mode::ReplacePending => return None,
-        }
-
-        let KeyCode::Char(c @ '0'..='9') = key.code() else { return None };
-        if !key.modifiers().is_empty() || (c == '0' && self.count.is_none()) {
-            return None;
-        }
-
-        let mut empty = Keymap::default();
-        let (_, buf) = self.db.view_and_buffer_mut(self.tree.active());
-        if self.keymap.pair(buf.keymap().unwrap_or(&mut empty)).is_pending(&mode) {
-            return None;
-        }
-
-        c.to_digit(10).map(|digit| digit as u8)
-    }
-
     fn replace_pending_char(&mut self, c: char) {
         self.set_mode(Mode::Insert);
         self.move_cursor(Active, Direction::Right, 1);
@@ -976,38 +950,6 @@ impl Editor {
         mode!(self)
     }
 
-    pub(crate) fn take_count(&mut self) -> Option<usize> {
-        self.take_pending_count().map(Count::get)
-    }
-
-    fn take_pending_count(&mut self) -> Option<Count> {
-        let count = self.pending_count();
-        self.count = None;
-        if let State::OperatorPending(state) = &mut self.state {
-            state.count = None;
-        }
-        count
-    }
-
-    /// The count typed so far, multiplied by the count typed before a pending operator (`2d3w` is 6)
-    fn pending_count(&self) -> Option<Count> {
-        let operator_count = match &self.state {
-            State::OperatorPending(state) => state.count,
-            State::Normal(_)
-            | State::Insert(_)
-            | State::Command(_)
-            | State::Visual(_)
-            | State::VisualLine(_)
-            | State::VisualBlock(_)
-            | State::ReplacePending => None,
-        };
-
-        match (operator_count, self.count) {
-            (Some(operator_count), Some(count)) => Some(operator_count.saturating_mul(count)),
-            (operator_count, count) => operator_count.or(count),
-        }
-    }
-
     pub(crate) fn start_find(&mut self, kind: FindKind) {
         let count = self.take_count().unwrap_or(1);
         self.pending_find = Some(PendingFind { kind, count });
@@ -1024,11 +966,6 @@ impl Editor {
         if let Err(err) = self.motion(Active, FindChar { kind, target }.repeat(count)) {
             set_error!(self, err);
         }
-    }
-
-    fn push_count_digit(&mut self, mode: Mode, digit: u8) {
-        self.count = Some(Count::push_digit(self.count, digit));
-        self.dot.save_count(mode, self.pending_count().expect("count is set"));
     }
 
     pub fn visual_anchor(&self) -> Option<Point> {
