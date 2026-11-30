@@ -288,6 +288,13 @@ impl Config {
         self.language_services.contains_key(&id)
     }
 
+    pub fn language_service_config(
+        &self,
+        id: LanguageServiceId,
+    ) -> Option<&(dyn LanguageServiceConfig + Send)> {
+        self.language_services.get(&id).map(|config| &**config)
+    }
+
     pub fn add_language_service(
         &mut self,
         id: impl Into<LanguageServiceId>,

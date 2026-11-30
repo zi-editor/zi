@@ -1,11 +1,11 @@
 use std::collections::BTreeSet;
 
 use super::*;
-use crate::{LanguageServiceState, LanguageServiceStatus, ServiceCapabilities, ServiceDetails};
+use crate::{LanguageServiceInfo, LanguageServiceState, ServiceCapabilities, ServiceDetails};
 
 impl Editor {
     /// The state of every language service that is defined or that a language uses, by id.
-    pub fn language_services(&self) -> Vec<LanguageServiceStatus> {
+    pub fn language_services(&self) -> Vec<LanguageServiceInfo> {
         self.language_config
             .language_services
             .keys()
@@ -18,12 +18,12 @@ impl Editor {
             )
             .collect::<BTreeSet<_>>()
             .into_iter()
-            .map(|id| self.language_service_status(id))
+            .map(|id| self.language_service_info(id))
             .collect()
     }
 
-    /// The state of the language service `id`, which need not be defined or used.
-    pub fn language_service_status(&self, id: LanguageServiceId) -> LanguageServiceStatus {
+    /// What the editor knows about the language service `id`, which need not be defined or used.
+    pub fn language_service_info(&self, id: LanguageServiceId) -> LanguageServiceInfo {
         let state = if let Some(instance) = self.active_language_services.get(&id) {
             let details = self.service_details(id, instance);
             if instance.is_running() {
@@ -44,14 +44,9 @@ impl Editor {
             }
         };
 
-        LanguageServiceStatus {
+        LanguageServiceInfo {
             id,
             state,
-            command: self
-                .language_config
-                .language_services
-                .get(&id)
-                .and_then(|config| config.command()),
             filetypes: self
                 .language_config
                 .languages
@@ -82,12 +77,6 @@ impl Editor {
             capabilities.set(flag, cap.is_some());
         }
 
-        ServiceDetails {
-            server_info: service.server_info().cloned(),
-            process_id: service.process_id(),
-            root: self.lsp_root_path(id),
-            position_encoding: service.position_encoding(),
-            capabilities,
-        }
+        ServiceDetails { root: self.lsp_root_path(id), capabilities }
     }
 }

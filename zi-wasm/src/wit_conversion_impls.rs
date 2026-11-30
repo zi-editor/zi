@@ -132,20 +132,13 @@ impl From<&zi::LanguageServiceState> for api::lsp::ServiceState {
     }
 }
 
-impl From<zi::ServiceCommand> for api::lsp::Server {
-    fn from(command: zi::ServiceCommand) -> Self {
-        let zi::ServiceCommand { program, args } = command;
+impl From<&zi_lsp::LanguageServerConfig> for api::lsp::Server {
+    fn from(config: &zi_lsp::LanguageServerConfig) -> Self {
+        let zi_lsp::LanguageServerConfig { command, args } = config;
         Self {
-            command: program.to_string_lossy().into_owned(),
+            command: command.to_string_lossy().into_owned(),
             args: args.iter().map(|arg| arg.to_string_lossy().into_owned()).collect(),
         }
-    }
-}
-
-impl From<zi::lstypes::ServerInfo> for api::lsp::ServerInfo {
-    fn from(info: zi::lstypes::ServerInfo) -> Self {
-        let zi::lstypes::ServerInfo { name, version } = info;
-        Self { name, version }
     }
 }
 

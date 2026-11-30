@@ -5,6 +5,7 @@ mod server;
 #[doc(hidden)]
 pub mod to_proto;
 
+use std::any::Any;
 use std::ffi::{OsStr, OsString};
 use std::future::Future;
 use std::io;
@@ -100,8 +101,8 @@ impl LanguageServerConfig {
 }
 
 impl zi::LanguageServiceConfig for LanguageServerConfig {
-    fn command(&self) -> Option<zi::ServiceCommand> {
-        Some(zi::ServiceCommand { program: self.command.clone(), args: self.args.clone() })
+    fn as_any(&self) -> &dyn Any {
+        self
     }
 
     fn spawn(
@@ -118,13 +119,27 @@ impl zi::LanguageServiceConfig for LanguageServerConfig {
     }
 }
 
-trait EditorExt {
+pub trait EditorExt {
+    /// The running or exited LSP server for `service`, if it was started and is an LSP server.
     fn language_server(&mut self, service: zi::LanguageServiceId) -> Option<&mut LanguageService>;
+
+    /// The config of `service`, if it is defined as an LSP server.
+    fn language_server_config(
+        &self,
+        service: zi::LanguageServiceId,
+    ) -> Option<&LanguageServerConfig>;
 }
 
 impl EditorExt for zi::Editor {
     fn language_server(&mut self, service: zi::LanguageServiceId) -> Option<&mut LanguageService> {
-        self.language_service(service).map(downcast_mut)
+        self.language_service(service)?.as_any_mut().downcast_mut()
+    }
+
+    fn language_server_config(
+        &self,
+        service: zi::LanguageServiceId,
+    ) -> Option<&LanguageServerConfig> {
+        self.language_config().language_service_config(service)?.as_any().downcast_ref()
     }
 }
 

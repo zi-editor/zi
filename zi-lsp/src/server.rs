@@ -23,7 +23,7 @@ pub struct LanguageService {
             + Sync,
     >,
     capabilities: Arc<OnceLock<lsp_types::ServerCapabilities>>,
-    server_info: Arc<OnceLock<zi::lstypes::ServerInfo>>,
+    server_info: Arc<OnceLock<lsp_types::ServerInfo>>,
     process_id: Option<u32>,
     position_encoding: OnceLock<lstypes::PositionEncoding>,
     // Keeping track of this here for encoding conversions (and sanity checks)
@@ -61,6 +61,16 @@ impl LanguageService {
         self
     }
 
+    /// The server's name and version, if it sent them when it initialized.
+    pub fn server_info(&self) -> Option<&lsp_types::ServerInfo> {
+        self.server_info.get()
+    }
+
+    /// The process id of the server, if it runs as a separate process.
+    pub fn process_id(&self) -> Option<u32> {
+        self.process_id
+    }
+
     #[inline]
     pub(crate) fn text(&self, url: &Url) -> Option<&Rope> {
         let (_, text) = self.texts.get(url)?;
@@ -80,7 +90,7 @@ impl LanguageService {
             .clone()
     }
 
-    pub(crate) fn position_encoding(&self) -> lstypes::PositionEncoding {
+    pub fn position_encoding(&self) -> lstypes::PositionEncoding {
         *self.position_encoding.get_or_init(|| match &Self::capabilities(self).position_encoding {
             Some(encoding) => match encoding {
                 enc if *enc == lsp_types::PositionEncodingKind::UTF8 => {
@@ -112,18 +122,6 @@ impl zi::LanguageService for LanguageService {
     #[inline]
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
-    }
-
-    fn server_info(&self) -> Option<&lstypes::ServerInfo> {
-        self.server_info.get()
-    }
-
-    fn process_id(&self) -> Option<u32> {
-        self.process_id
-    }
-
-    fn position_encoding(&self) -> Option<lstypes::PositionEncoding> {
-        Some(Self::position_encoding(self))
     }
 
     fn definition_capabilities(&self) -> Option<()> {
@@ -220,8 +218,7 @@ impl zi::LanguageService for LanguageService {
             let result = fut.await?;
             caps.set(result.capabilities).expect("capabilities already initialized");
             if let Some(info) = result.server_info {
-                let _ =
-                    server_info.set(lstypes::ServerInfo { name: info.name, version: info.version });
+                let _ = server_info.set(info);
             }
             Ok(())
         })

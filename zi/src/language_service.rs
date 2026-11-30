@@ -1,7 +1,6 @@
 pub mod lstypes;
 
 use std::any::Any;
-use std::ffi::OsString;
 use std::fmt;
 use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
@@ -103,20 +102,6 @@ impl fmt::Debug for LanguageClient {
 )]
 pub trait LanguageService {
     fn as_any_mut(&mut self) -> &mut dyn Any;
-
-    /// The server's name and version, once it has initialized.
-    fn server_info(&self) -> Option<&lstypes::ServerInfo> {
-        None
-    }
-
-    /// The process id of the server, if it runs as a separate process.
-    fn process_id(&self) -> Option<u32> {
-        None
-    }
-
-    fn position_encoding(&self) -> Option<lstypes::PositionEncoding> {
-        None
-    }
 
     // TODO add more information than () as required
     fn definition_capabilities(&self) -> Option<()> {
@@ -247,13 +232,6 @@ pub trait LanguageService {
     }
 }
 
-/// The program and arguments a language service is started with.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ServiceCommand {
-    pub program: OsString,
-    pub args: Box<[OsString]>,
-}
-
 bitflags::bitflags! {
     /// The requests a language service said it supports when it initialized.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -272,11 +250,9 @@ bitflags::bitflags! {
 
 /// What the editor knows about a configured language service. See [`crate::Editor::language_services`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LanguageServiceStatus {
+pub struct LanguageServiceInfo {
     pub id: LanguageServiceId,
     pub state: LanguageServiceState,
-    /// `None` if the service is not defined or does not run as a separate process.
-    pub command: Option<ServiceCommand>,
     /// The file types configured to use this service.
     pub filetypes: Box<[FileType]>,
 }
@@ -299,18 +275,13 @@ pub enum LanguageServiceState {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServiceDetails {
-    pub server_info: Option<lstypes::ServerInfo>,
-    pub process_id: Option<u32>,
     pub root: PathBuf,
-    pub position_encoding: Option<lstypes::PositionEncoding>,
     pub capabilities: ServiceCapabilities,
 }
 
 pub trait LanguageServiceConfig {
-    /// The command this service runs, if it runs as a separate process.
-    fn command(&self) -> Option<ServiceCommand> {
-        None
-    }
+    /// For an implementation to read its own config back, such as the command it runs.
+    fn as_any(&self) -> &dyn Any;
 
     /// Spawn a new language service instance.
     /// Returns a boxed language service and a future to spawn to run the service.

@@ -1,6 +1,6 @@
 use wasmtime::component::{Resource, ResourceTable};
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
-use zi::{BufferId, Client, Editor, LanguageServiceId, LanguageServiceStatus, ViewId};
+use zi::{BufferId, Client, Editor, LanguageServiceId, ViewId};
 
 pub(super) struct HostState {
     client: Client,
@@ -55,14 +55,13 @@ impl HostState {
             .ok_or_else(|| wasmtime::Error::msg(format!("buffer {buf:?} no longer exists")))
     }
 
-    /// Apply `f` to the current status of the language service behind `res`.
     pub(super) async fn with_language_service<T: Send + 'static>(
         &mut self,
         res: &Resource<LanguageServiceId>,
-        f: impl FnOnce(LanguageServiceStatus) -> T + Send + 'static,
+        f: impl FnOnce(&mut Editor, LanguageServiceId) -> T + Send + 'static,
     ) -> wasmtime::Result<T> {
         let id = self.get(res)?;
-        Ok(self.client.with(move |editor| f(editor.language_service_status(id))).await)
+        Ok(self.client.with(move |editor| f(editor, id)).await)
     }
 }
 

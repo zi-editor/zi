@@ -52,10 +52,8 @@ pub use self::editor::{
 pub(crate) use self::jump::JumpList;
 pub use self::language::{FileType, LanguageConfig, LanguageServiceId};
 pub use self::language_service::{
-    LanguageClient, LanguageService, LanguageServiceConfig, ServiceCommand, lstypes,
-};
-pub use self::language_service::{
-    LanguageServiceState, LanguageServiceStatus, ServiceCapabilities, ServiceDetails,
+    LanguageClient, LanguageService, LanguageServiceConfig, LanguageServiceInfo,
+    LanguageServiceState, ServiceCapabilities, ServiceDetails, lstypes,
 };
 pub use self::namespace::Namespace;
 #[doc(hidden)]
