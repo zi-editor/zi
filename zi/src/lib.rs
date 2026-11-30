@@ -7,6 +7,7 @@ mod completion;
 mod config;
 mod editor;
 pub mod event;
+mod indent;
 mod jump;
 mod keymap;
 mod language;

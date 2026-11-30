@@ -43,7 +43,6 @@ use tokio::sync::mpsc::{Receiver, Sender, UnboundedReceiver, UnboundedSender};
 use tokio::sync::{Notify, oneshot};
 use ustr::Ustr;
 use zi_core::{PointOrByte, PointRange, Size};
-use zi_indent::Indent;
 use zi_input::{Event, KeyCode, KeyEvent, KeySequence};
 use zi_text::{AnyText, Delta, Deltas, ReadonlyText, Rope, Text, TextSlice};
 use zi_textobject::motion::{self, Motion, MotionFlags};
@@ -1434,21 +1433,21 @@ impl Editor {
         let line = self[view].cursor().line();
         let leading = text.line(line).map_or(0, |slice| slice.indent());
 
-        let tab_width = *self[buf].settings().tab_width.read();
-        match zi_indent::indent(zi_indent::Config { tab_width }, text, line) {
-            Indent::Bytes(bytes) => {
-                if leading == 0 && bytes == 0 {
-                    return Ok(());
-                }
-
-                let start_byte = text.line_to_byte(line);
-                let deltas =
-                    Deltas::new([Delta::new(start_byte..start_byte + leading, " ".repeat(bytes))]);
-                self.edit(buf, &deltas)?;
-                self.set_cursor(view, Point::new(line, bytes));
-                Ok(())
-            }
+        let settings = self[buf].settings();
+        let (tab_width, indent_settings) = (*settings.tab_width.read(), *settings.indent.read());
+        let indent =
+            line.checked_sub(1).and_then(|prev| text.line(prev)).map_or_else(String::new, |prev| {
+                crate::indent::newline_indent(&prev, tab_width, indent_settings)
+            });
+        if leading == 0 && indent.is_empty() {
+            return Ok(());
         }
+
+        let start_byte = text.line_to_byte(line);
+        let col = indent.len();
+        self.edit(buf, &Deltas::new([Delta::new(start_byte..start_byte + leading, indent)]))?;
+        self.set_cursor(view, Point::new(line, col));
+        Ok(())
     }
 
     fn get(&self, selector: impl Selector<ViewId>) -> (ViewId, BufferId) {
