@@ -63,7 +63,7 @@ impl Editor {
 
     fn paste_into_buffer(&mut self, text: String) -> Result<(), EditError> {
         let (view, buf) = self.get(Active);
-        if *self[buf].settings().readonly.read() {
+        if self[buf].is_readonly() {
             return Err(EditError::Readonly);
         }
 

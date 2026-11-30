@@ -52,6 +52,10 @@ impl BufferInternal for InspectorBuffer {
         &self.settings
     }
 
+    fn supports_edits(&self) -> bool {
+        false
+    }
+
     fn text(&self) -> &(dyn AnyText + 'static) {
         &self.text
     }

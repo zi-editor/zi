@@ -553,7 +553,7 @@ pub async fn reload(client: &Client) -> crate::Result<()> {
                 return async { Err(anyhow::anyhow!("buffer is dirty")) }.boxed();
             }
             let mut open_flags = OpenFlags::FORCE;
-            if *buf.settings().readonly.read() {
+            if buf.is_readonly() {
                 open_flags |= OpenFlags::READONLY;
             }
             let fut = editor.open(path, open_flags);

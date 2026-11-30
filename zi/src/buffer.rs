@@ -55,6 +55,18 @@ bitflags::bitflags! {
 }
 
 /// Buffer local settings
+/// The buffer's text type doesn't support edits, so it can't stop being readonly.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EditsUnsupported;
+
+impl fmt::Display for EditsUnsupported {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "the buffer's text doesn't support edits")
+    }
+}
+
+impl std::error::Error for EditsUnsupported {}
+
 pub struct Settings {
     pub tab_width: Setting<u8>,
     pub indent: Setting<IndentSettings>,
@@ -169,6 +181,25 @@ impl Buffer {
 
     pub fn text(&self) -> &(dyn AnyText + 'static) {
         self.inner.text()
+    }
+
+    /// Whether the buffer's text type supports edits at all, whatever the `readonly` setting says.
+    pub fn supports_edits(&self) -> bool {
+        self.inner.supports_edits()
+    }
+
+    /// Whether edits are refused: the `readonly` setting is on, or the text doesn't support edits.
+    pub fn is_readonly(&self) -> bool {
+        *self.inner.settings().readonly.read() || !self.inner.supports_edits()
+    }
+
+    /// Set the `readonly` setting. Clearing it fails if the text doesn't support edits.
+    pub fn set_readonly(&self, readonly: bool) -> Result<(), EditsUnsupported> {
+        if !readonly && !self.inner.supports_edits() {
+            return Err(EditsUnsupported);
+        }
+        self.inner.settings().readonly.write(readonly);
+        Ok(())
     }
 
     pub fn file_url(&self) -> Option<&Url> {
@@ -354,6 +385,10 @@ pub(crate) trait BufferInternal: Send + Sync {
 
     fn text(&self) -> &(dyn AnyText + 'static);
 
+    /// Whether the text type supports edits at all. Clearing the `readonly` setting can't make
+    /// a buffer whose text doesn't accept edits. See [`Buffer::is_readonly`].
+    fn supports_edits(&self) -> bool;
+
     fn settings(&self) -> &Settings;
 
     fn version(&self) -> u32;
@@ -491,6 +526,11 @@ impl BufferInternal for Box<dyn BufferInternal> {
     #[inline]
     fn flags(&self) -> BufferFlags {
         self.as_ref().flags()
+    }
+
+    #[inline]
+    fn supports_edits(&self) -> bool {
+        self.as_ref().supports_edits()
     }
 
     #[inline]

@@ -182,6 +182,49 @@ async fn insert_into_readonly() -> zi::Result<()> {
 }
 
 #[tokio::test]
+async fn clearing_readonly_does_not_make_readonly_text_editable() -> zi::Result<()> {
+    let cx = new("abc").await;
+    let file = tempfile::NamedTempFile::new()?;
+    std::fs::write(file.path(), "xyz\n")?;
+    let path = file.path().to_path_buf();
+
+    let buf = cx.open(&path, zi::OpenFlags::READONLY).await?;
+
+    cx.with(move |editor| {
+        assert_eq!(editor.buffer(buf).set_readonly(false), Err(zi::buffer::EditsUnsupported));
+        // Writing the setting directly doesn't make it editable either.
+        editor.buffer(buf).settings().readonly.write(false);
+        assert!(editor.buffer(buf).is_readonly());
+
+        assert!(matches!(editor.insert(zi::Active, "def"), Err(zi::EditError::Readonly)));
+        editor.input("iabc<Esc>").unwrap();
+        assert_eq!(editor.text(buf), "xyz\n");
+    })
+    .await;
+    cx.cleanup().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn readonly_setting_toggles_on_an_editable_buffer() {
+    let cx = new("").await;
+    cx.with(|editor| {
+        let buf = editor.create_buffer("scratch", "abc\n", Default::default());
+        editor.set_buffer(zi::Active, buf);
+
+        editor.buffer(buf).set_readonly(true).unwrap();
+        assert!(matches!(editor.insert(zi::Active, "x"), Err(zi::EditError::Readonly)));
+        assert_eq!(editor.text(buf), "abc\n");
+
+        editor.buffer(buf).set_readonly(false).unwrap();
+        editor.insert(zi::Active, "x").unwrap();
+        assert_eq!(editor.text(buf), "xabc\n");
+    })
+    .await;
+    cx.cleanup().await;
+}
+
+#[tokio::test]
 async fn enter_normal_mode_on_last_line() {
     let cx = new("").await;
     cx.with(|editor| {
