@@ -6,10 +6,11 @@ use zi_textobject::{Around, FindKind, Within, delimiter};
 
 use crate::editor::state::State;
 use crate::editor::{Action, SaveFlags, set_error_if};
+use crate::indent::{Open, newline_indent};
 use crate::keymap::Keymap;
 use crate::{
-    Active, Deltas, Direction, Editor, Mode, Operator, Point, Text, TextSlice, VerticalAlignment,
-    hashmap, motion, trie,
+    Active, Deltas, Direction, Editor, Mode, Operator, Point, Text, VerticalAlignment, hashmap,
+    motion, trie,
 };
 use zi_textobject::motion::Motion;
 
@@ -225,15 +226,21 @@ pub(super) fn new() -> Keymap {
     fn open_newline_above(editor: &mut Editor) {
         editor.set_mode(Mode::Insert);
         let line = editor.cursor(Active).line();
+        let buf = editor.buffer(Active);
+        let (tab_width, indent) = (*buf.settings().tab_width.read(), *buf.settings().indent.read());
+        let file_type = buf.file_type();
         let text = editor.text(Active);
         let start_byte = text.line_to_byte(line);
-        let indent = text.line(line).map_or(0, |slice| slice.indent());
-        let new_line = format!("{}\n", " ".repeat(indent));
+        let indent = text.line(line).map_or_else(String::new, |slice| {
+            newline_indent(&slice, Open::Above, file_type, tab_width, indent)
+        });
+        let col = indent.len();
+        let new_line = format!("{indent}\n");
         set_error_if!(editor: editor.edit(Active, &Deltas::insert_at(start_byte, new_line)));
         if let State::Insert(state) = &mut editor.state {
             state.record_insert('\n');
         }
-        editor.set_cursor(Active, Point::new(line, indent));
+        editor.set_cursor(Active, Point::new(line, col));
         let view = editor.view(Active).id();
         editor.track_autoindent(view);
     }

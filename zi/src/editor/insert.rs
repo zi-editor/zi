@@ -6,6 +6,7 @@ use super::state::{InsertEdit, State};
 use super::{Active, EditError, Selector, mode, set_error_if};
 use crate::buffer::{IndentSettings, SnapshotFlags};
 use crate::completion::Completion;
+use crate::indent::{Open, newline_indent};
 use crate::view::SetCursorFlags;
 use crate::{Editor, Mode, Point, ViewId, event};
 
@@ -230,9 +231,10 @@ impl Editor {
 
         let settings = self[buf].settings();
         let (tab_width, indent_settings) = (*settings.tab_width.read(), *settings.indent.read());
+        let file_type = self[buf].file_type();
         let indent =
             line.checked_sub(1).and_then(|prev| text.line(prev)).map_or_else(String::new, |prev| {
-                crate::indent::newline_indent(&prev, tab_width, indent_settings)
+                newline_indent(&prev, Open::Below, file_type, tab_width, indent_settings)
             });
         if leading == 0 && indent.is_empty() {
             return Ok(());
