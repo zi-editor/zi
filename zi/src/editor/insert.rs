@@ -133,16 +133,8 @@ impl Editor {
         match c {
             '\n' => {
                 self.set_cursor_bytewise(view_id, cursor_byte + c.len_utf8());
-                let line_start = self.cursor(view_id);
                 self.indent_newline(view_id)?;
-                let (view, buf) = self.get(view_id);
-                let end = self.cursor(view);
-                let line_len = self[buf].text().line(end.line()).map_or(0, |line| line.len_bytes());
-                if end != line_start && end.byte_col() == line_len {
-                    if let State::Insert(state) = &mut self.state {
-                        state.autoindent = Some((buf, end));
-                    }
-                }
+                self.track_autoindent(view_id);
             }
             _ => {
                 self.motion(Active, motion::NextChar)?;
@@ -209,6 +201,24 @@ impl Editor {
             | State::Command(..)
             | State::OperatorPending(_)
             | State::ReplacePending => Ok(()),
+        }
+    }
+
+    /// If the cursor's line holds only the indent before the cursor, leaving insert mode before
+    /// anything else edits the buffer removes that indent, as vim does with `autoindent`.
+    pub(super) fn track_autoindent(&mut self, view: ViewId) {
+        let (view, buf) = self.get(view);
+        let end = self.cursor(view);
+        let Some((len, indent)) =
+            self[buf].text().line(end.line()).map(|line| (line.len_bytes(), line.indent()))
+        else {
+            return;
+        };
+        if end.byte_col() == 0 || end.byte_col() != len || indent != len {
+            return;
+        }
+        if let State::Insert(state) = &mut self.state {
+            state.autoindent = Some((buf, end));
         }
     }
 

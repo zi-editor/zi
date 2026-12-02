@@ -234,6 +234,8 @@ pub(super) fn new() -> Keymap {
             state.record_insert('\n');
         }
         editor.set_cursor(Active, Point::new(line, indent));
+        let view = editor.view(Active).id();
+        editor.track_autoindent(view);
     }
 
     fn next_token(editor: &mut Editor) {

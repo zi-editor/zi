@@ -41,3 +41,21 @@ WccB
  0A
 ----
 cc
+
+==== leaving insert after cc on an indented line removes the indent
+a
+ A
+----
+WWWWcc<ESC><ESC>
+
+==== leaving insert after cc on an indented last line with a trailing newline removes the indent
+a
+  A
+----
+jcc<ESC>
+
+==== typing after cc on an indented line keeps the indent
+a
+  A
+----
+jccx<ESC>
