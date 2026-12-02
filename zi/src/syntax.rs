@@ -1,15 +1,12 @@
 mod highlight;
-mod indent;
-mod indent_query;
 
 use tree_sitter::{Query, QueryCapture, QueryCursor, Tree};
 use zi_core::PointRange;
 use zi_text::{AnyText, AnyTextMut, Deltas};
 
 pub use self::highlight::{HighlightId, HighlightMap, HighlightName, Theme};
-pub use self::indent::{IndentOptions, TreeIndent, get_indent};
-pub use self::indent_query::{IndentQuery, IndentQueryError};
 use crate::FileType;
+pub use zi_indent::{IndentQuery, IndentQueryError};
 
 pub trait Syntax: Send + Sync + 'static {
     fn file_type(&self) -> FileType;

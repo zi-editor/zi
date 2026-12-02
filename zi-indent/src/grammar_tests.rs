@@ -1,27 +1,45 @@
-use streaming_iterator::StreamingIterator;
-use zi::tree_sitter::{Language, QueryCursor};
-use zi::{FileType, IndentQuery, IndentQueryError, dirs};
+//! Tests against the Wasm grammars in `ZI_GRAMMAR_DIR`.
 
-use super::{PARSER, load_language};
+use std::path::PathBuf;
+
+use tree_sitter::wasmtime::Engine;
+use tree_sitter::{Language, Parser, QueryCursor, StreamingIterator, Tree, WasmStore};
+
+use crate::{IndentQuery, IndentQueryError};
+
+fn grammar_dir() -> PathBuf {
+    std::env::var_os("ZI_GRAMMAR_DIR")
+        .expect("ZI_GRAMMAR_DIR must point at the grammar bundle (run the tests in `nix develop`)")
+        .into()
+}
+
+/// A parser with `name`'s grammar, and the grammar.
+fn parser(name: &str) -> (Parser, Language) {
+    let path = grammar_dir().join(name).join("language.wasm");
+    let wasm = std::fs::read(&path)
+        .unwrap_or_else(|err| panic!("missing {name} grammar at {}: {err}", path.display()));
+    let mut store = WasmStore::new(&Engine::default()).unwrap();
+    let language = store.load_language(name, &wasm).unwrap();
+    let mut parser = Parser::new();
+    parser.set_wasm_store(store).unwrap();
+    parser.set_language(&language).unwrap();
+    (parser, language)
+}
 
 fn language(name: &str) -> Language {
-    let path = dirs::grammar().join(name).join("language.wasm");
-    let wasm = std::fs::read(&path).unwrap_or_else(|err| {
-        panic!("missing {name} grammar at {}: {err}, set ZI_GRAMMAR_DIR", path.display())
-    });
-    load_language(FileType::from_name(name), &wasm).unwrap()
+    parser(name).1
+}
+
+fn parse(name: &str, text: &str) -> (Tree, Language) {
+    let (mut parser, language) = parser(name);
+    (parser.parse(text, None).unwrap(), language)
 }
 
 /// The text of each `@indent.begin`'s parent in the matches of `query` in `text` that satisfy its
 /// predicates.
 fn matched_parents(lang: &str, query: &str, text: &str) -> Vec<String> {
-    let language = language(lang);
+    let (tree, language) = parse(lang, text);
     let query = IndentQuery::new(&language, query).unwrap();
-    let tree = PARSER.with(|parser| {
-        let mut parser = parser.borrow_mut();
-        parser.set_language(&language).unwrap();
-        parser.parse(text, None).unwrap()
-    });
     let x = query.query().capture_index_for_name("indent.begin").unwrap();
 
     let mut cursor = QueryCursor::new();
@@ -148,7 +166,7 @@ fn capture_and_property_errors() {
 fn bundled_indent_queries_compile() {
     let mut compiled = vec![];
     let mut failed = vec![];
-    for entry in std::fs::read_dir(dirs::grammar()).unwrap() {
+    for entry in std::fs::read_dir(grammar_dir()).unwrap() {
         let dir = entry.unwrap().path();
         let Ok(source) = std::fs::read_to_string(dir.join("indents.scm")) else { continue };
         let name = dir.file_name().unwrap().to_str().unwrap().to_owned();
@@ -164,6 +182,6 @@ fn bundled_indent_queries_compile() {
     assert!(
         compiled.iter().any(|name| name == "rust"),
         "no rust/indents.scm in {}, run `just install-grammars` or set ZI_GRAMMAR_DIR",
-        dirs::grammar().display()
+        grammar_dir().display()
     );
 }

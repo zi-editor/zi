@@ -307,9 +307,6 @@ impl<'a, 'tree: 'a> Iterator for Highlights<'a, 'tree> {
 }
 
 #[cfg(test)]
-mod indent_tests;
-
-#[cfg(test)]
 mod tests {
     use super::*;
 

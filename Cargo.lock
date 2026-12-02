@@ -5729,6 +5729,7 @@ dependencies = [
  "ustr",
  "zi-core",
  "zi-event",
+ "zi-indent",
  "zi-input",
  "zi-marktree",
  "zi-text",
@@ -5764,6 +5765,14 @@ dependencies = [
  "zi",
  "zi-input",
  "zi-tui",
+]
+
+[[package]]
+name = "zi-indent"
+version = "0.1.0"
+dependencies = [
+ "tree-sitter",
+ "zi-text",
 ]
 
 [[package]]

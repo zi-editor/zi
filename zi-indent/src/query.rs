@@ -7,7 +7,7 @@ use tree_sitter::{
 
 /// A tree-sitter indent query (nvim-treesitter's `indents.scm`) with its general predicates
 /// parsed. tree-sitter checks `#eq?`, `#match?` and `#any-of?` itself while matching; filter
-/// matches through [`IndentQuery::satisfies_predicates`] for the rest.
+/// matches through `IndentQuery::satisfies_predicates` for the rest.
 pub struct IndentQuery {
     query: Query,
     /// The general predicates of each pattern, by pattern index.
@@ -20,7 +20,7 @@ pub struct IndentQuery {
 
 /// The captures of an indent query, nvim-treesitter's `@indent.*`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum IndentCapture {
+pub(crate) enum IndentCapture {
     Auto,
     Begin,
     End,
@@ -50,13 +50,13 @@ impl IndentCapture {
 /// The `(#set! indent.* ...)` properties of a pattern that `get_indent` reads. nvim reads a
 /// property without a value as `true`, so the flags only need the key.
 #[derive(Debug, Default)]
-pub struct IndentProperties {
-    pub immediate: bool,
-    pub start_at_same_line: bool,
-    pub open_delimiter: Option<Box<str>>,
-    pub close_delimiter: Option<Box<str>>,
-    pub avoid_last_matching_next: bool,
-    pub increment: Option<isize>,
+pub(crate) struct IndentProperties {
+    pub(crate) immediate: bool,
+    pub(crate) start_at_same_line: bool,
+    pub(crate) open_delimiter: Option<Box<str>>,
+    pub(crate) close_delimiter: Option<Box<str>>,
+    pub(crate) avoid_last_matching_next: bool,
+    pub(crate) increment: Option<isize>,
 }
 
 /// A general predicate from an indent query, with nvim's semantics.
@@ -159,21 +159,21 @@ impl IndentQuery {
     }
 
     /// What the capture with index `index` is, or `None` for a `_` capture.
-    pub fn capture(&self, index: u32) -> Option<IndentCapture> {
+    pub(crate) fn capture(&self, index: u32) -> Option<IndentCapture> {
         self.captures[index as usize]
     }
 
     /// The `#set!` properties of the pattern with index `pattern`.
-    pub fn properties(&self, pattern: usize) -> &IndentProperties {
+    pub(crate) fn properties(&self, pattern: usize) -> &IndentProperties {
         &self.properties[pattern]
     }
 
-    pub fn query(&self) -> &Query {
+    pub(crate) fn query(&self) -> &Query {
         &self.query
     }
 
     /// Whether the match satisfies its pattern's general predicates.
-    pub fn satisfies_predicates(&self, m: &QueryMatch<'_, '_>) -> bool {
+    pub(crate) fn satisfies_predicates(&self, m: &QueryMatch<'_, '_>) -> bool {
         self.predicates[m.pattern_index].iter().all(|predicate| predicate.holds(m))
     }
 }

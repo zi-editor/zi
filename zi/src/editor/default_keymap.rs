@@ -6,7 +6,6 @@ use zi_textobject::{Around, FindKind, Within, delimiter};
 
 use crate::editor::state::State;
 use crate::editor::{Action, SaveFlags, set_error_if};
-use crate::indent::autoindent;
 use crate::keymap::Keymap;
 use crate::{
     Active, Deltas, Direction, Editor, Mode, Operator, Point, Text, VerticalAlignment, hashmap,
@@ -230,8 +229,9 @@ pub(super) fn new() -> Keymap {
         let (tab_width, indent) = (*buf.settings().tab_width.read(), *buf.settings().indent.read());
         let text = editor.text(Active);
         let start_byte = text.line_to_byte(line);
-        let indent =
-            text.line(line).map_or_else(String::new, |slice| autoindent(&slice, tab_width, indent));
+        let indent = text
+            .line(line)
+            .map_or_else(String::new, |slice| zi_indent::autoindent(&slice, tab_width, indent));
         let col = indent.len();
         let new_line = format!("{indent}\n");
         set_error_if!(editor: editor.edit(Active, &Deltas::insert_at(start_byte, new_line)));

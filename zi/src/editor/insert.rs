@@ -6,7 +6,6 @@ use super::state::{InsertEdit, State};
 use super::{Active, EditError, Selector, mode, set_error_if};
 use crate::buffer::{IndentSettings, SnapshotFlags};
 use crate::completion::Completion;
-use crate::indent::{autoindent, syntax_indent};
 use crate::view::SetCursorFlags;
 use crate::{Editor, Mode, Point, ViewId, event};
 
@@ -231,10 +230,10 @@ impl Editor {
         let line = self[view].cursor().line();
         let settings = self[buf].settings();
         let (tab_width, indent_settings) = (*settings.tab_width.read(), *settings.indent.read());
-        let indent = line
-            .checked_sub(1)
-            .and_then(|prev| text.line(prev))
-            .map_or_else(String::new, |prev| autoindent(&prev, tab_width, indent_settings));
+        let indent =
+            line.checked_sub(1).and_then(|prev| text.line(prev)).map_or_else(String::new, |prev| {
+                zi_indent::autoindent(&prev, tab_width, indent_settings)
+            });
         self.set_line_indent(view, line, indent)?;
         self.syntax_reindent(view)
     }
@@ -266,9 +265,13 @@ impl Editor {
         let line = self[view].cursor().line();
         let buffer = &self[buf];
         let Some(syntax) = buffer.syntax() else { return Ok(()) };
+        let (Some(query), Some(tree)) = (syntax.indents_query(), syntax.tree()) else {
+            return Ok(());
+        };
         let settings = buffer.settings();
         let (tab_width, indent_settings) = (*settings.tab_width.read(), *settings.indent.read());
-        let Some(indent) = syntax_indent(syntax, buffer.text(), line, tab_width, indent_settings)
+        let Some(indent) =
+            zi_indent::query_indent(tree, query, buffer.text(), line, tab_width, indent_settings)
         else {
             return Ok(());
         };

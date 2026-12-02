@@ -13,11 +13,11 @@ use std::collections::{HashMap, HashSet};
 use tree_sitter::{Node, Point, QueryCursor, StreamingIterator, Tree};
 use zi_text::{AnyText, AnyTextSlice, Text};
 
-use super::indent_query::{IndentCapture, IndentProperties, IndentQuery};
+use crate::query::{IndentCapture, IndentProperties, IndentQuery};
 
 /// The indent `get_indent` gives a line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TreeIndent {
+pub(crate) enum TreeIndent {
     /// Indent the line this many columns.
     Columns(usize),
     /// Keep the indent `autoindent` gave the line. nvim-treesitter returns -1 for this, and vim
@@ -33,16 +33,16 @@ impl TreeIndent {
 
 /// The buffer options `get_indent` reads.
 #[derive(Debug, Clone, Copy)]
-pub struct IndentOptions {
+pub(crate) struct IndentOptions {
     /// vim's `shiftwidth()`: the width of one indent level.
-    pub shiftwidth: usize,
+    pub(crate) shiftwidth: usize,
     /// vim's `tabstop`, which `indent()` measures tabs with.
-    pub tabstop: usize,
+    pub(crate) tabstop: usize,
 }
 
 /// The indent nvim-treesitter's `indentexpr` gives line `lnum` (1-based, as in vim), where
 /// `tree` is the syntax tree of `text`.
-pub fn get_indent(
+pub(crate) fn get_indent(
     tree: &Tree,
     query: &IndentQuery,
     text: &dyn AnyText,
