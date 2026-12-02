@@ -58,7 +58,7 @@ pub use self::language_service::{
 pub use self::namespace::Namespace;
 #[doc(hidden)]
 pub use self::syntax::HighlightName;
-pub use self::syntax::{Syntax, Theme};
+pub use self::syntax::{IndentQuery, IndentQueryError, Syntax, Theme};
 pub use self::view::{VerticalAlignment, View};
 pub use zi_marktree::InsertError as MarkInsertError;
 

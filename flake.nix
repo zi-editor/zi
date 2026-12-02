@@ -6,6 +6,10 @@
       url = "github:oxalica/rust-overlay";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    nvim-treesitter = {
+      url = "github:nvim-treesitter/nvim-treesitter/main";
+      flake = false;
+    };
   };
 
   outputs =
@@ -13,6 +17,7 @@
       nixpkgs,
       flake-utils,
       rust-overlay,
+      nvim-treesitter,
       ...
     }:
     flake-utils.lib.eachDefaultSystem (
@@ -96,6 +101,48 @@
         perlHighlights = pkgs.runCommand "zi-perl-highlights.scm" { } ''
           substitute ${perl.src}/queries/highlights.scm "$out" --replace-fail '#lua-match?' '#match?'
         '';
+
+        nvimQueries = "${nvim-treesitter}/runtime/queries";
+
+        # nvim-treesitter's indent query for `lang`: the files of the languages its
+        # `; inherits:` line names, then its own, as nvim concatenates them.
+        nvimIndents =
+          lang:
+          let
+            path = "${nvimQueries}/${lang}/indents.scm";
+            firstLine = builtins.head (pkgs.lib.splitString "\n" (builtins.readFile path));
+            inherits = builtins.match "; inherits: ([a-z_,]+)" firstLine;
+          in
+          pkgs.lib.optionals (inherits != null) (
+            pkgs.lib.concatMap nvimIndents (pkgs.lib.splitString "," (builtins.head inherits))
+          )
+          ++ [ path ];
+
+        # tree-sitter has no #lua-match?, so rewrite python's Lua patterns as regexes.
+        pythonIndents = pkgs.runCommand "zi-python-indents.scm" { } ''
+          substitute ${nvimQueries}/python/indents.scm "$out" \
+            --replace-fail '"^%([^\n]"' '"^\\([^\n]"' \
+            --replace-fail '"[^\n ]%)$"' '"[^\n ]\\)$"' \
+            --replace-fail '#lua-match?' '#match?'
+          if grep -n '%' "$out"; then
+            echo "unrewritten Lua pattern in python/indents.scm" >&2
+            exit 1
+          fi
+        '';
+
+        indentsFor =
+          name:
+          if name == "python" then
+            [ pythonIndents ]
+          # nixpkgs' svelte grammar (v0.11.0, from Himujjal/tree-sitter-svelte) is not the
+          # tree-sitter-grammars one nvim-treesitter's query is for: it has none of its
+          # `if_end`, `else_block`, `snippet_statement`, ... nodes.
+          else if name == "svelte" then
+            [ ]
+          else if builtins.pathExists "${nvimQueries}/${name}/indents.scm" then
+            nvimIndents name
+          else
+            [ ];
 
         swift = (parserFor "swift").override {
           # Use the Wasm host's abort on allocation failure.
@@ -186,12 +233,33 @@
         ];
 
         grammars = pkgs.runCommand "zi-grammars" { } (
-          pkgs.lib.concatMapStrings
-            (g: ''
-              mkdir -p "$out/${g.name}"
-              cp ${g.wasm} "$out/${g.name}/language.wasm"
-              cat ${pkgs.lib.escapeShellArgs g.highlights} > "$out/${g.name}/highlights.scm"
-            '')
+          ''
+            mkdir -p "$out"
+            cp ${nvim-treesitter}/LICENSE "$out/nvim-treesitter-LICENSE"
+            cat > "$out/NOTICE" <<EOF
+            Each language's indents.scm is assembled from the indents.scm queries in
+            nvim-treesitter (https://github.com/nvim-treesitter/nvim-treesitter, revision
+            ${nvim-treesitter.rev}), licensed under the Apache License 2.0 in
+            nvim-treesitter-LICENSE. A language's file is its own query preceded by those its
+            "; inherits:" line names. python/indents.scm has its #lua-match? predicates rewritten
+            as #match? regexes.
+            EOF
+          ''
+          + pkgs.lib.concatMapStrings
+            (
+              g:
+              let
+                indents = indentsFor g.name;
+              in
+              ''
+                mkdir -p "$out/${g.name}"
+                cp ${g.wasm} "$out/${g.name}/language.wasm"
+                cat ${pkgs.lib.escapeShellArgs g.highlights} > "$out/${g.name}/highlights.scm"
+              ''
+              + pkgs.lib.optionalString (indents != [ ]) ''
+                cat ${pkgs.lib.escapeShellArgs indents} > "$out/${g.name}/indents.scm"
+              ''
+            )
             ([
               (grammar {
                 name = "rust";
