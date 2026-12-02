@@ -7,7 +7,8 @@ use super::{Active, EditError, Selector, mode, set_error_if};
 use crate::buffer::{IndentSettings, SnapshotFlags};
 use crate::completion::Completion;
 use crate::view::SetCursorFlags;
-use crate::{Editor, Mode, Point, ViewId, event};
+use crate::{AnyText, BufferId, Editor, IndentQuery, Mode, Point, ViewId, event};
+use tree_sitter::Tree;
 
 impl Editor {
     pub(super) fn insert_to_normal(&mut self) {
@@ -133,7 +134,7 @@ impl Editor {
         match c {
             '\n' => {
                 self.set_cursor_bytewise(view_id, cursor_byte + c.len_utf8());
-                self.indent_newline(view_id)?;
+                self.indent_new_line(view_id, zi_indent::Open::Below)?;
                 self.track_autoindent(view_id);
             }
             _ => {
@@ -224,58 +225,21 @@ impl Editor {
 
     /// Indent the line `<CR>` or `o` opened at the cursor, as vim does with `autoindent` and
     /// nvim-treesitter's `indentexpr`.
-    fn indent_newline(&mut self, selector: impl Selector<ViewId>) -> Result<(), EditError> {
-        let (view, buf) = self.get(selector);
-        let text = self[buf].text();
-        let line = self[view].cursor().line();
-        let settings = self[buf].settings();
-        let (tab_width, indent_settings) = (*settings.tab_width.read(), *settings.indent.read());
-        let indent =
-            line.checked_sub(1).and_then(|prev| text.line(prev)).map_or_else(String::new, |prev| {
-                zi_indent::autoindent(&prev, tab_width, indent_settings)
-            });
-        self.set_line_indent(view, line, indent)?;
-        self.syntax_reindent(view)
-    }
-
-    /// Replace `line`'s indent with `indent` and put the cursor after it.
-    pub(super) fn set_line_indent(
+    /// Indent the cursor's line, just opened `from` its reference line, as vim does with
+    /// `autoindent` and nvim-treesitter's `indentexpr`, and put the cursor after the indent.
+    pub(super) fn indent_new_line(
         &mut self,
         view: ViewId,
-        line: usize,
-        indent: String,
+        from: zi_indent::Open,
     ) -> Result<(), EditError> {
         let (view, buf) = self.get(view);
-        let text = self[buf].text();
-        let leading = text.line(line).map_or(0, |slice| slice.indent());
-        let start_byte = text.line_to_byte(line);
-        let col = indent.len();
-        if text.byte_slice(start_byte..start_byte + leading).to_string() != indent {
-            self.edit(buf, &Deltas::new([Delta::new(start_byte..start_byte + leading, indent)]))?;
-        }
-        self.set_cursor(view, Point::new(line, col));
-        Ok(())
-    }
-
-    /// Reindent the cursor's line by the buffer's indent query, as nvim-treesitter's
-    /// `indentexpr` does once vim has opened a line and given it its `autoindent`. Without an
-    /// indent query, or where the query keeps the `autoindent`, the line is left as it is.
-    pub(super) fn syntax_reindent(&mut self, view: ViewId) -> Result<(), EditError> {
-        let (view, buf) = self.get(view);
         let line = self[view].cursor().line();
-        let buffer = &self[buf];
-        let Some(syntax) = buffer.syntax() else { return Ok(()) };
-        let (Some(query), Some(tree)) = (syntax.indents_query(), syntax.tree()) else {
-            return Ok(());
+        let settings = self[buf].settings();
+        let style = zi_indent::IndentStyle {
+            tab_width: *settings.tab_width.read(),
+            indent: *settings.indent.read(),
         };
-        let settings = buffer.settings();
-        let (tab_width, indent_settings) = (*settings.tab_width.read(), *settings.indent.read());
-        let Some(indent) =
-            zi_indent::query_indent(tree, query, buffer.text(), line, tab_width, indent_settings)
-        else {
-            return Ok(());
-        };
-        self.set_line_indent(view, line, indent)
+        zi_indent::indent_new_line(&mut NewLine { editor: self, view, buf }, line, from, style)
     }
 
     pub fn insert(&mut self, selector: impl Selector<ViewId>, text: &str) -> Result<(), EditError> {
@@ -283,6 +247,39 @@ impl Editor {
         for c in text.chars() {
             self.insert_char(view, c)?;
         }
+        Ok(())
+    }
+}
+
+/// The view and buffer of a line `<CR>`, `o` or `O` opened, for [`zi_indent::indent_new_line`].
+struct NewLine<'a> {
+    editor: &'a mut Editor,
+    view: ViewId,
+    buf: BufferId,
+}
+
+impl zi_indent::IndentTarget for NewLine<'_> {
+    type Error = EditError;
+
+    fn text(&self) -> &dyn AnyText {
+        self.editor[self.buf].text()
+    }
+
+    fn syntax(&self) -> Option<(&Tree, &IndentQuery)> {
+        let syntax = self.editor[self.buf].syntax()?;
+        Some((syntax.tree()?, syntax.indents_query()?))
+    }
+
+    /// Also puts the cursor after the indent.
+    fn set_indent(&mut self, line: usize, indent: &str) -> Result<(), EditError> {
+        let text = self.editor[self.buf].text();
+        let leading = text.line(line).map_or(0, |slice| slice.indent());
+        let start_byte = text.line_to_byte(line);
+        if text.byte_slice(start_byte..start_byte + leading).dyn_to_cow() != indent {
+            let delta = Delta::new(start_byte..start_byte + leading, indent.to_owned());
+            self.editor.edit(self.buf, &Deltas::new([delta]))?;
+        }
+        self.editor.set_cursor(self.view, Point::new(line, indent.len()));
         Ok(())
     }
 }
