@@ -1,7 +1,9 @@
 use std::error::Error;
 use std::fmt;
 
-use tree_sitter::{Language, Node, Query, QueryError, QueryMatch, QueryPredicateArg};
+use tree_sitter::{
+    Language, Node, Query, QueryError, QueryMatch, QueryPredicateArg, QueryProperty,
+};
 
 /// A tree-sitter indent query (nvim-treesitter's `indents.scm`) with its general predicates
 /// parsed. tree-sitter checks `#eq?`, `#match?` and `#any-of?` itself while matching; filter
@@ -10,6 +12,51 @@ pub struct IndentQuery {
     query: Query,
     /// The general predicates of each pattern, by pattern index.
     predicates: Box<[Box<[Predicate]>]>,
+    /// What each capture is, by capture index, or `None` for the `_` captures predicates use.
+    captures: Box<[Option<IndentCapture>]>,
+    /// The `#set!` properties of each pattern, by pattern index.
+    properties: Box<[IndentProperties]>,
+}
+
+/// The captures of an indent query, nvim-treesitter's `@indent.*`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum IndentCapture {
+    Auto,
+    Begin,
+    End,
+    Dedent,
+    Branch,
+    Ignore,
+    Align,
+    Zero,
+}
+
+impl IndentCapture {
+    fn from_name(name: &str) -> Option<Self> {
+        Some(match name {
+            "indent.auto" => IndentCapture::Auto,
+            "indent.begin" => IndentCapture::Begin,
+            "indent.end" => IndentCapture::End,
+            "indent.dedent" => IndentCapture::Dedent,
+            "indent.branch" => IndentCapture::Branch,
+            "indent.ignore" => IndentCapture::Ignore,
+            "indent.align" => IndentCapture::Align,
+            "indent.zero" => IndentCapture::Zero,
+            _ => return None,
+        })
+    }
+}
+
+/// The `(#set! indent.* ...)` properties of a pattern that `get_indent` reads. nvim reads a
+/// property without a value as `true`, so the flags only need the key.
+#[derive(Debug, Default)]
+pub struct IndentProperties {
+    pub immediate: bool,
+    pub start_at_same_line: bool,
+    pub open_delimiter: Option<Box<str>>,
+    pub close_delimiter: Option<Box<str>>,
+    pub avoid_last_matching_next: bool,
+    pub increment: Option<isize>,
 }
 
 /// A general predicate from an indent query, with nvim's semantics.
@@ -33,6 +80,16 @@ pub enum IndentQueryError {
         pattern: usize,
         operator: Box<str>,
     },
+    /// A capture that isn't one of the `@indent.*` captures and doesn't start with `_`.
+    UnknownCapture {
+        name: Box<str>,
+    },
+    /// A `#set!` property that needs a value (a delimiter, or a number for `indent.increment`)
+    /// lacks one or has one that doesn't parse.
+    PropertyValue {
+        pattern: usize,
+        key: Box<str>,
+    },
 }
 
 impl fmt::Display for IndentQueryError {
@@ -46,6 +103,10 @@ impl fmt::Display for IndentQueryError {
                 f,
                 "#{operator} in pattern {pattern} takes a capture and one or more node kinds"
             ),
+            IndentQueryError::UnknownCapture { name } => write!(f, "unknown capture @{name}"),
+            IndentQueryError::PropertyValue { pattern, key } => {
+                write!(f, "missing or invalid value for #set! {key} in pattern {pattern}")
+            }
         }
     }
 }
@@ -54,9 +115,10 @@ impl Error for IndentQueryError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             IndentQueryError::Query(err) => Some(err),
-            IndentQueryError::UnknownPredicate { .. } | IndentQueryError::PredicateArgs { .. } => {
-                None
-            }
+            IndentQueryError::UnknownPredicate { .. }
+            | IndentQueryError::PredicateArgs { .. }
+            | IndentQueryError::UnknownCapture { .. }
+            | IndentQueryError::PropertyValue { .. } => None,
         }
     }
 }
@@ -81,7 +143,29 @@ impl IndentQuery {
                     .collect::<Result<Box<[_]>, _>>()
             })
             .collect::<Result<_, _>>()?;
-        Ok(Self { query, predicates })
+        let captures = query
+            .capture_names()
+            .iter()
+            .map(|name| match IndentCapture::from_name(name) {
+                Some(capture) => Ok(Some(capture)),
+                None if name.starts_with('_') => Ok(None),
+                None => Err(IndentQueryError::UnknownCapture { name: (*name).into() }),
+            })
+            .collect::<Result<_, _>>()?;
+        let properties = (0..query.pattern_count())
+            .map(|pattern| IndentProperties::parse(pattern, query.property_settings(pattern)))
+            .collect::<Result<_, _>>()?;
+        Ok(Self { query, predicates, captures, properties })
+    }
+
+    /// What the capture with index `index` is, or `None` for a `_` capture.
+    pub fn capture(&self, index: u32) -> Option<IndentCapture> {
+        self.captures[index as usize]
+    }
+
+    /// The `#set!` properties of the pattern with index `pattern`.
+    pub fn properties(&self, pattern: usize) -> &IndentProperties {
+        &self.properties[pattern]
     }
 
     pub fn query(&self) -> &Query {
@@ -91,6 +175,37 @@ impl IndentQuery {
     /// Whether the match satisfies its pattern's general predicates.
     pub fn satisfies_predicates(&self, m: &QueryMatch<'_, '_>) -> bool {
         self.predicates[m.pattern_index].iter().all(|predicate| predicate.holds(m))
+    }
+}
+
+impl IndentProperties {
+    /// Properties set on a capture (`(#set! @capture key value)`) are not ones nvim-treesitter
+    /// reads, nor are keys other than its own; later settings of a key win, as in nvim.
+    fn parse(pattern: usize, settings: &[QueryProperty]) -> Result<Self, IndentQueryError> {
+        let mut properties = IndentProperties::default();
+        for setting in settings.iter().filter(|setting| setting.capture_id.is_none()) {
+            let value = || {
+                setting.value.clone().ok_or_else(|| IndentQueryError::PropertyValue {
+                    pattern,
+                    key: setting.key.clone(),
+                })
+            };
+            match &*setting.key {
+                "indent.immediate" => properties.immediate = true,
+                "indent.start_at_same_line" => properties.start_at_same_line = true,
+                "indent.avoid_last_matching_next" => properties.avoid_last_matching_next = true,
+                "indent.open_delimiter" => properties.open_delimiter = Some(value()?),
+                "indent.close_delimiter" => properties.close_delimiter = Some(value()?),
+                "indent.increment" => {
+                    let increment = value()?.parse().map_err(|_| {
+                        IndentQueryError::PropertyValue { pattern, key: setting.key.clone() }
+                    })?;
+                    properties.increment = Some(increment);
+                }
+                _ => {}
+            }
+        }
+        Ok(properties)
     }
 }
 

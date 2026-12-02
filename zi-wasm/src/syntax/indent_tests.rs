@@ -12,7 +12,7 @@ fn language(name: &str) -> Language {
     load_language(FileType::from_name(name), &wasm).unwrap()
 }
 
-/// The text of each `@x`'s parent in the matches of `query` in `text` that satisfy its
+/// The text of each `@indent.begin`'s parent in the matches of `query` in `text` that satisfy its
 /// predicates.
 fn matched_parents(lang: &str, query: &str, text: &str) -> Vec<String> {
     let language = language(lang);
@@ -22,7 +22,7 @@ fn matched_parents(lang: &str, query: &str, text: &str) -> Vec<String> {
         parser.set_language(&language).unwrap();
         parser.parse(text, None).unwrap()
     });
-    let x = query.query().capture_index_for_name("x").unwrap();
+    let x = query.query().capture_index_for_name("indent.begin").unwrap();
 
     let mut cursor = QueryCursor::new();
     let mut matches = cursor
@@ -40,8 +40,7 @@ fn matched_parents(lang: &str, query: &str, text: &str) -> Vec<String> {
 
 #[test]
 fn not_kind_eq() {
-    let query =
-        r#"((for_statement body: (_) @_body) @x (#not-kind-eq? @_body "compound_statement"))"#;
+    let query = r#"((for_statement body: (_) @_body) @indent.begin (#not-kind-eq? @_body "compound_statement"))"#;
     assert_eq!(
         matched_parents("c", query, "void f() { for (;;) x++; for (;;) { x++; } }"),
         ["{ for (;;) x++; for (;;) { x++; } }"],
@@ -50,7 +49,7 @@ fn not_kind_eq() {
 
 #[test]
 fn not_kind_eq_several_kinds() {
-    let query = r#"((variable_declarator value: (_) @_value) @x
+    let query = r#"((variable_declarator value: (_) @_value) @indent.begin
         (#not-kind-eq? @_value "arrow_function" "call_expression"))"#;
     assert_eq!(
         matched_parents("javascript", query, "let a = 1; let b = () => 1; let c = f();"),
@@ -62,11 +61,19 @@ fn not_kind_eq_several_kinds() {
 fn not_has_parent() {
     let text = "function f(a) g(b) end local x = (c)";
     assert_eq!(
-        matched_parents("lua", r#"(")" @x (#not-has-parent? @x parameters))"#, text),
+        matched_parents(
+            "lua",
+            r#"(")" @indent.begin (#not-has-parent? @indent.begin parameters))"#,
+            text
+        ),
         ["(b)", "(c)"],
     );
     assert_eq!(
-        matched_parents("lua", r#"(")" @x (#not-has-parent? @x parameters arguments))"#, text),
+        matched_parents(
+            "lua",
+            r#"(")" @indent.begin (#not-has-parent? @indent.begin parameters arguments))"#,
+            text
+        ),
         ["(c)"],
     );
 }
@@ -75,9 +82,15 @@ fn not_has_parent() {
 fn predicate_errors() {
     let language = language("lua");
     for (query, operator) in [
-        ("((identifier) @x (#not-kind-eq? @x))", "not-kind-eq?"),
-        (r#"((identifier) @x (#not-has-parent? "parameters" @x))"#, "not-has-parent?"),
-        ("((identifier) @x (#not-kind-eq? @x @x))", "not-kind-eq?"),
+        ("((identifier) @indent.begin (#not-kind-eq? @indent.begin))", "not-kind-eq?"),
+        (
+            r#"((identifier) @indent.begin (#not-has-parent? "parameters" @indent.begin))"#,
+            "not-has-parent?",
+        ),
+        (
+            "((identifier) @indent.begin (#not-kind-eq? @indent.begin @indent.begin))",
+            "not-kind-eq?",
+        ),
     ] {
         match IndentQuery::new(&language, query) {
             Err(IndentQueryError::PredicateArgs { pattern: 0, operator: op }) => {
@@ -87,12 +100,46 @@ fn predicate_errors() {
         }
     }
 
-    match IndentQuery::new(&language, r#"((identifier) @x (#kind-eq? @x "identifier"))"#) {
+    match IndentQuery::new(
+        &language,
+        r#"((identifier) @indent.begin (#kind-eq? @indent.begin "identifier"))"#,
+    ) {
         Err(IndentQueryError::UnknownPredicate { pattern: 0, operator }) => {
             assert_eq!(&*operator, "kind-eq?");
         }
         res => panic!("expected an unknown predicate error, got {:?}", res.err()),
     }
+}
+
+#[test]
+fn capture_and_property_errors() {
+    let language = language("lua");
+    match IndentQuery::new(&language, "(identifier) @indent.bogus") {
+        Err(IndentQueryError::UnknownCapture { name }) => assert_eq!(&*name, "indent.bogus"),
+        res => panic!("expected an unknown capture error, got {:?}", res.err()),
+    }
+    for query in [
+        "((identifier) @indent.align (#set! indent.open_delimiter))",
+        r#"((identifier) @indent.align (#set! indent.increment "x"))"#,
+    ] {
+        match IndentQuery::new(&language, query) {
+            Err(IndentQueryError::PropertyValue { pattern: 0, .. }) => {}
+            res => panic!("expected a property error for {query}, got {:?}", res.err()),
+        }
+    }
+
+    let query = r#"((identifier) @indent.align @_x
+        (#set! indent.open_delimiter "(")
+        (#set! indent.increment 2)
+        (#set! indent.immediate)
+        (#set! @indent.align indent.avoid_last_matching_next 1))"#;
+    let query = IndentQuery::new(&language, query).unwrap();
+    let properties = query.properties(0);
+    assert_eq!(properties.open_delimiter.as_deref(), Some("("));
+    assert_eq!(properties.increment, Some(2));
+    assert!(properties.immediate);
+    // nvim-treesitter reads only properties set on the match, not on a capture.
+    assert!(!properties.avoid_last_matching_next);
 }
 
 /// Every indents.scm in the grammar bundle compiles against the bundle's grammar for its

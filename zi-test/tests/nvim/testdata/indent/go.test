@@ -1,0 +1,67 @@
+filetype: go
+indent: tabs
+
+==== o after a func's opening brace
+func main() {
+}
+----
+ox<ESC>
+
+==== o in a func body
+func main() {
+	x := 1
+}
+----
+jox<ESC>
+
+==== O on a closing brace
+func main() {
+	x := 1
+}
+----
+2jOx<ESC>
+
+==== o in a switch case
+func f(x int) {
+	switch x {
+	case 0:
+		g()
+	}
+}
+----
+3jox<ESC>
+
+==== o after a case
+func f(x int) {
+	switch x {
+	case 0:
+	}
+}
+----
+2jox<ESC>
+
+==== o in an import block
+import (
+	"fmt"
+)
+----
+jox<ESC>
+
+==== o in a struct literal
+var x = T{
+	a: 1,
+}
+----
+jox<ESC>
+
+==== enter between braces
+func f() {}
+----
+f{a<CR>x<ESC>
+
+==== o after an unfinished call
+func f() {
+	g(
+}
+----
+jox<ESC>

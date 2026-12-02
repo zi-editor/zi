@@ -7,6 +7,7 @@ edition = "2021"
 anyhow = "1.0.81"
 nvim-rs = { version = "0.10", features = ["use_tokio"] }
 zi = { workspace = true }
+zi-wasm = { workspace = true }
 tokio = { workspace = true, features = ["process"], default-features = false }
 async-trait = { workspace = true }
 bitflags = { workspace = true }

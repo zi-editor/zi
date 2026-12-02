@@ -31,6 +31,11 @@ impl zi::Syntax for Syntax {
         self.grammar.indents_query
     }
 
+    #[inline]
+    fn tree(&self) -> Option<&Tree> {
+        self.tree.as_ref()
+    }
+
     /// Set the text of the syntax tree.
     /// Prefer using `edit` if you have a delta.
     fn set(&mut self, text: &dyn AnyText) {

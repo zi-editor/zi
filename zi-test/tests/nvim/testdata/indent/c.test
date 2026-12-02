@@ -1,0 +1,90 @@
+filetype: c
+
+==== o after a function's opening brace
+int main(void) {
+}
+----
+ox<ESC>
+
+==== O on a closing brace
+int main(void) {
+    return 0;
+}
+----
+2jOx<ESC>
+
+==== o after a statement
+int main(void) {
+    int x = 1;
+}
+----
+jox<ESC>
+
+==== o after an if without braces
+int main(void) {
+    if (x)
+}
+----
+jox<ESC>
+
+==== o after a for without braces
+void f(void) {
+    for (;;)
+}
+----
+jox<ESC>
+
+==== o in a switch
+void f(int x) {
+    switch (x) {
+    case 0:
+        break;
+    }
+}
+----
+2jox<ESC>
+
+==== o after a case label
+void f(int x) {
+    switch (x) {
+    case 0:
+    }
+}
+----
+2jox<ESC>
+
+==== o in a struct
+struct s {
+    int a;
+};
+----
+jox<ESC>
+
+==== o after an unfinished argument list
+void f(void) {
+    g(a,
+}
+----
+jox<ESC>
+
+==== o in a block comment
+/*
+ * text
+ */
+----
+jox<ESC>
+
+==== enter between braces
+void f(void) {}
+----
+f{a<CR>x<ESC>
+
+==== o after else
+void f(void) {
+    if (x) {
+        a();
+    } else {
+    }
+}
+----
+3jox<ESC>

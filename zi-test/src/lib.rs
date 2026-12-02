@@ -122,17 +122,35 @@ impl TestContext {
 }
 
 pub fn new(scratch_content: impl Into<String>) -> TestContextBuilder {
-    TestContextBuilder { size: zi::Size::new(80, 10), scratch_content: scratch_content.into() }
+    TestContextBuilder {
+        size: zi::Size::new(80, 10),
+        scratch_content: scratch_content.into(),
+        syntax: Syntax::None,
+    }
 }
 
 pub struct TestContextBuilder {
     size: zi::Size,
     scratch_content: String,
+    syntax: Syntax,
+}
+
+/// Where the editor gets the syntax of the files it opens from.
+enum Syntax {
+    None,
+    /// The grammars in `ZI_GRAMMAR_DIR`.
+    Grammars,
 }
 
 impl TestContextBuilder {
     pub fn with_size(mut self, size: impl Into<zi::Size>) -> Self {
         self.size = size.into();
+        self
+    }
+
+    /// Give files the editor opens their syntax from the grammars in `ZI_GRAMMAR_DIR`.
+    pub fn with_syntax(mut self) -> Self {
+        self.syntax = Syntax::Grammars;
         self
     }
 }
@@ -148,7 +166,10 @@ impl IntoFuture for TestContextBuilder {
                 .with_test_writer()
                 .try_init();
 
-            let (mut editor, tasks) = zi::Editor::new(zi::DummyBackend, self.size);
+            let (mut editor, tasks) = match self.syntax {
+                Syntax::None => zi::Editor::new(zi::DummyBackend, self.size),
+                Syntax::Grammars => zi::Editor::new(zi_wasm::WasmBackend::default(), self.size),
+            };
             editor.set_mode(zi::Mode::Insert);
             editor.edit(zi::Active, &zi::Deltas::insert_at(0, &self.scratch_content)).unwrap();
             editor.set_cursor(zi::Active, self.scratch_content.len());

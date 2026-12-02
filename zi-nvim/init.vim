@@ -12,6 +12,11 @@ inoremap fd <ESC>
 "
 " both solutions have the issue that `cw` on the final character of the buffer doesn't work correctly (the cursor is one too left)
 
+" No ftplugin or indent script: buffers that set a filetype get nvim-treesitter's indentexpr from
+" indent.lua instead.
+filetype plugin indent off
+execute 'luafile ' .. expand('<sfile>:p:h') .. '/indent.lua'
+
 " make it obvious that something is wrong if this is hit
 set timeoutlen=5000
 " deal with this behaviour later

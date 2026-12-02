@@ -6,7 +6,7 @@ use super::state::{InsertEdit, State};
 use super::{Active, EditError, Selector, mode, set_error_if};
 use crate::buffer::{IndentSettings, SnapshotFlags};
 use crate::completion::Completion;
-use crate::indent::{Open, newline_indent};
+use crate::indent::{autoindent, syntax_indent};
 use crate::view::SetCursorFlags;
 use crate::{Editor, Mode, Point, ViewId, event};
 
@@ -223,28 +223,56 @@ impl Editor {
         }
     }
 
+    /// Indent the line `<CR>` or `o` opened at the cursor, as vim does with `autoindent` and
+    /// nvim-treesitter's `indentexpr`.
     fn indent_newline(&mut self, selector: impl Selector<ViewId>) -> Result<(), EditError> {
         let (view, buf) = self.get(selector);
         let text = self[buf].text();
         let line = self[view].cursor().line();
-        let leading = text.line(line).map_or(0, |slice| slice.indent());
-
         let settings = self[buf].settings();
         let (tab_width, indent_settings) = (*settings.tab_width.read(), *settings.indent.read());
-        let file_type = self[buf].file_type();
-        let indent =
-            line.checked_sub(1).and_then(|prev| text.line(prev)).map_or_else(String::new, |prev| {
-                newline_indent(&prev, Open::Below, file_type, tab_width, indent_settings)
-            });
-        if leading == 0 && indent.is_empty() {
-            return Ok(());
-        }
+        let indent = line
+            .checked_sub(1)
+            .and_then(|prev| text.line(prev))
+            .map_or_else(String::new, |prev| autoindent(&prev, tab_width, indent_settings));
+        self.set_line_indent(view, line, indent)?;
+        self.syntax_reindent(view)
+    }
 
+    /// Replace `line`'s indent with `indent` and put the cursor after it.
+    pub(super) fn set_line_indent(
+        &mut self,
+        view: ViewId,
+        line: usize,
+        indent: String,
+    ) -> Result<(), EditError> {
+        let (view, buf) = self.get(view);
+        let text = self[buf].text();
+        let leading = text.line(line).map_or(0, |slice| slice.indent());
         let start_byte = text.line_to_byte(line);
         let col = indent.len();
-        self.edit(buf, &Deltas::new([Delta::new(start_byte..start_byte + leading, indent)]))?;
+        if text.byte_slice(start_byte..start_byte + leading).to_string() != indent {
+            self.edit(buf, &Deltas::new([Delta::new(start_byte..start_byte + leading, indent)]))?;
+        }
         self.set_cursor(view, Point::new(line, col));
         Ok(())
+    }
+
+    /// Reindent the cursor's line by the buffer's indent query, as nvim-treesitter's
+    /// `indentexpr` does once vim has opened a line and given it its `autoindent`. Without an
+    /// indent query, or where the query keeps the `autoindent`, the line is left as it is.
+    pub(super) fn syntax_reindent(&mut self, view: ViewId) -> Result<(), EditError> {
+        let (view, buf) = self.get(view);
+        let line = self[view].cursor().line();
+        let buffer = &self[buf];
+        let Some(syntax) = buffer.syntax() else { return Ok(()) };
+        let settings = buffer.settings();
+        let (tab_width, indent_settings) = (*settings.tab_width.read(), *settings.indent.read());
+        let Some(indent) = syntax_indent(syntax, buffer.text(), line, tab_width, indent_settings)
+        else {
+            return Ok(());
+        };
+        self.set_line_indent(view, line, indent)
     }
 
     pub fn insert(&mut self, selector: impl Selector<ViewId>, text: &str) -> Result<(), EditError> {

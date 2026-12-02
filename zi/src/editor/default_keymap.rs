@@ -6,7 +6,7 @@ use zi_textobject::{Around, FindKind, Within, delimiter};
 
 use crate::editor::state::State;
 use crate::editor::{Action, SaveFlags, set_error_if};
-use crate::indent::{Open, newline_indent};
+use crate::indent::autoindent;
 use crate::keymap::Keymap;
 use crate::{
     Active, Deltas, Direction, Editor, Mode, Operator, Point, Text, VerticalAlignment, hashmap,
@@ -228,12 +228,10 @@ pub(super) fn new() -> Keymap {
         let line = editor.cursor(Active).line();
         let buf = editor.buffer(Active);
         let (tab_width, indent) = (*buf.settings().tab_width.read(), *buf.settings().indent.read());
-        let file_type = buf.file_type();
         let text = editor.text(Active);
         let start_byte = text.line_to_byte(line);
-        let indent = text.line(line).map_or_else(String::new, |slice| {
-            newline_indent(&slice, Open::Above, file_type, tab_width, indent)
-        });
+        let indent =
+            text.line(line).map_or_else(String::new, |slice| autoindent(&slice, tab_width, indent));
         let col = indent.len();
         let new_line = format!("{indent}\n");
         set_error_if!(editor: editor.edit(Active, &Deltas::insert_at(start_byte, new_line)));
@@ -242,6 +240,7 @@ pub(super) fn new() -> Keymap {
         }
         editor.set_cursor(Active, Point::new(line, col));
         let view = editor.view(Active).id();
+        set_error_if!(editor: editor.syntax_reindent(view));
         editor.track_autoindent(view);
     }
 

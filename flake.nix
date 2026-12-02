@@ -38,9 +38,22 @@
             wasmHash,
             highlightsHash,
             highlightsPath ? "queries/highlights.scm",
+            # The source of the release, for the native parser the nvim tests load.
+            srcHash,
+            location ? null,
           }:
           {
             inherit name;
+            native = pkgs.tree-sitter.buildGrammar {
+              language = name;
+              inherit version location;
+              src = pkgs.fetchFromGitHub {
+                inherit owner;
+                repo = "tree-sitter-${name}";
+                rev = version;
+                hash = srcHash;
+              };
+            };
             wasm = pkgs.fetchurl {
               url = "https://github.com/${owner}/tree-sitter-${name}/releases/download/${version}/tree-sitter-${name}.wasm";
               hash = wasmHash;
@@ -55,7 +68,7 @@
 
         wasmTreeSitter = pkgs.pkgsCross.wasm32-wasip1.tree-sitter;
 
-        nixGrammar = wasmTreeSitter.buildGrammar {
+        nixGrammarArgs = {
           language = "nix";
           version = "0.3.0";
           src = pkgs.fetchFromGitHub {
@@ -65,6 +78,7 @@
             hash = "sha256:1aaq5yv1s8qq3abm0jm884hi4k6n2w0nzd1j3wizv1x1xk6qzlsl";
           };
         };
+        nixGrammar = wasmTreeSitter.buildGrammar nixGrammarArgs;
 
         parserFor = name: wasmTreeSitter.builtGrammars."tree-sitter-${name}";
 
@@ -73,10 +87,12 @@
             name,
             parserName ? name,
             parser ? parserFor parserName,
+            # The same grammar built for the host, for the nvim tests.
+            native ? pkgs.tree-sitter.builtGrammars."tree-sitter-${parserName}",
             highlights ? [ "${parser.src}/queries/highlights.scm" ],
           }:
           {
-            inherit name highlights;
+            inherit name highlights native;
             wasm = "${parser}/parser.wasm";
           };
 
@@ -86,7 +102,7 @@
           "${javascript.src}/queries/highlights-jsx.scm"
         ];
 
-        perl = wasmTreeSitter.buildGrammar {
+        perlArgs = {
           language = "perl";
           version = "2.0.6";
           generate = true;
@@ -97,6 +113,7 @@
             hash = "sha256:0njvkh38gm33n5kyiq7csjpvfr1n0vzpfyj7qg8ihjvlnykah4pz";
           };
         };
+        perl = wasmTreeSitter.buildGrammar perlArgs;
 
         perlHighlights = pkgs.runCommand "zi-perl-highlights.scm" { } ''
           substitute ${perl.src}/queries/highlights.scm "$out" --replace-fail '#lua-match?' '#match?'
@@ -158,6 +175,7 @@
           version = "v0.23.5";
           wasmHash = "sha256-bnLkYg9yn2cbMn8E2G5CRWRGg58J4Z4ubEcHj2gwz/I=";
           highlightsHash = "sha256-M3jYVN2mlbKygrlGgkdSTtQnHvdK9pEDPS42iDN5QJw=";
+          srcHash = "sha256-6sebiNg9P/B/5HrbGO7bl3GHVMfVUepetJuszEeTh+8=";
         };
 
         commonGrammars = [
@@ -184,6 +202,7 @@
           (compiledGrammar {
             name = "perl";
             parser = perl;
+            native = pkgs.tree-sitter.buildGrammar perlArgs;
             highlights = [ perlHighlights ];
           })
           (compiledGrammar {
@@ -232,6 +251,98 @@
           "zig"
         ];
 
+        allGrammars = [
+          (grammar {
+            name = "rust";
+            version = "v0.24.2";
+            wasmHash = "sha256-JMib2SUiVeSuu8vX0tMIvZLIbdlaEw/cgO+klXe41zg=";
+            highlightsHash = "sha256-DwNDEH8Up2kBV/UQkKl564+L/k6tp8YXY920xUsTEdE=";
+            srcHash = "sha256-Ls6tB6IxXDQDWwx0BJ7RgbheelC4MH8z97E7wwhkDcY=";
+          })
+          (grammar {
+            name = "go";
+            version = "v0.23.4";
+            wasmHash = "sha256-bfyOrNrQpU0MrQ2IiFG9Gc3RTYJYLxEPiIu/b55eLWQ=";
+            highlightsHash = "sha256-gRgsmGVH66f6YxboLf1iH7E7j8ie+shUMq7lGkjtCJY=";
+            srcHash = "sha256-LxhFxOzYfRwj0ENFTgqmf3YFIUifOuow0ex/XJOLKHo=";
+          })
+          (grammar {
+            name = "json";
+            version = "v0.24.8";
+            wasmHash = "sha256-0hGfuY1ZEnGbE/lFhXT4YI0tKd++Rfa+H4YOof4qJAU=";
+            highlightsHash = "sha256-BRFSRGW1au0SJYB5IlTmi2q7v95xGfHQKxNay+J4Iz8=";
+            srcHash = "sha256-DNZC2cTy1C8OaMOpEHM6NoRtOIbLaBf0CLXXWCKODlw=";
+          })
+          cGrammar
+          (grammar {
+            name = "python";
+            version = "v0.25.0";
+            wasmHash = "sha256-FhCLUN9O6aMBaHlCUqtV58k7/Fdl1/oKo+M1dSxRX0c=";
+            highlightsHash = "sha256-pnCPIJOBYY4rOYlyyPHM2JLwwGTqs1oqP5EcPiLnmn4=";
+            srcHash = "sha256-F5XH21PjPpbwYylgKdwD3MZ5o0amDt4xf/e5UikPcxY=";
+          })
+          (grammar {
+            name = "bash";
+            version = "v0.25.1";
+            wasmHash = "sha256-gpKRnIig99P7MdDNAlPKWpUxvB7egrBTfyxj3Yq+ano=";
+            highlightsHash = "sha256-t0Ig2VT0hbdibSsrYfN7Ui4S6xgwgD44jlfdeX3JnxE=";
+            srcHash = "sha256-ONQ1Ljk3aRWjElSWD2crCFZraZoRj3b3/VELz1789GE=";
+          })
+          (grammar {
+            name = "css";
+            version = "v0.25.0";
+            wasmHash = "sha256-iiOXf+JxNXzObyVO+Iyb6/OFRgLYBGYFrvakXAITXFk=";
+            highlightsHash = "sha256-I/eUijgXoNBtcSAVjDvuTsW1jap35SSYWkc4s2TbF7I=";
+            srcHash = "sha256-jFsnEyS+FThk7L48FzAdSp5fNPSLvM8hTL/VC5FMlOE=";
+          })
+          (grammar {
+            name = "html";
+            version = "v0.23.2";
+            wasmHash = "sha256-xI/Ngsfqi/lDGACIun8oxIsrtSh4dBeRaL+dMeOUz4U=";
+            highlightsHash = "sha256-Hrs4EajNwFQ4W4R6Oqxvv3B5+u/Vs9+rW7rSVs1a/c8=";
+            srcHash = "sha256-Pd5Me1twLGOrRB3pSMVX9M8VKenTK0896aoLznjNkGo=";
+          })
+          (grammar {
+            name = "yaml";
+            owner = "tree-sitter-grammars";
+            version = "v0.7.2";
+            wasmHash = "sha256-Cg5evP6wsr8nLQcTlu7tEHssSyYXtp1ZWbE/eLNXpNY=";
+            highlightsHash = "sha256-L7+71coJKNCn4J5Z+PKWSxSjKKfuDOeZJw2QE9zOSaA=";
+            srcHash = "sha256-BX6TOfAZLW+0h2TNsgsLC9K2lfirraCWlBN2vCKiXQ4=";
+          })
+          (grammar {
+            name = "toml";
+            owner = "tree-sitter-grammars";
+            version = "v0.7.0";
+            wasmHash = "sha256-GsaoOCbDWmiFf4Ml4Ax49ry+9Otts5MabPMEH3bl4J8=";
+            highlightsHash = "sha256-L7XGHTOnA4kxIlTJw5Lixd1jE9lY1uX490yt1eCBFwc=";
+            srcHash = "sha256-m9RlGkHiOL/PNENrdEPqtPlahSqGymsx7gZrCoN/Lsk=";
+          })
+          (grammar {
+            name = "typescript";
+            version = "v0.23.2";
+            wasmHash = "sha256-d4Al21qL4OcPjMw2ceSG3+3dBIwl2einDCbeLhv2+X0=";
+            highlightsHash = "sha256-4MNa24GRJ7/U+FP6xUGefYukR2AkYgHQSkpc4CKKEMU=";
+            srcHash = "sha256-CU55+YoFJb6zWbJnbd38B7iEGkhukSVpBN7sli6GkGY=";
+            location = "typescript";
+          })
+          (grammar {
+            name = "markdown";
+            owner = "tree-sitter-grammars";
+            version = "v0.5.3";
+            wasmHash = "sha256-3Z/BKsKATXx9p4fkd0Elsy5Ps8JE5ecDGnfLfdgDYCA=";
+            highlightsHash = "sha256-LrBudmzNZy1JWZ0U85jwf09ffyIIJimT082SB8EHji8=";
+            srcHash = "sha256-WUVN7+lzDI+VC5PuJjhHiS4JpVr1x0Ic30i2tVrI6W8=";
+            location = "tree-sitter-markdown";
+            highlightsPath = "tree-sitter-markdown/queries/highlights.scm";
+          })
+          (compiledGrammar {
+            name = "nix";
+            parser = nixGrammar;
+            native = pkgs.tree-sitter.buildGrammar nixGrammarArgs;
+          })
+        ] ++ commonGrammars;
+
         grammars = pkgs.runCommand "zi-grammars" { } (
           ''
             mkdir -p "$out"
@@ -260,83 +371,18 @@
                 cat ${pkgs.lib.escapeShellArgs indents} > "$out/${g.name}/indents.scm"
               ''
             )
-            ([
-              (grammar {
-                name = "rust";
-                version = "v0.24.2";
-                wasmHash = "sha256-JMib2SUiVeSuu8vX0tMIvZLIbdlaEw/cgO+klXe41zg=";
-                highlightsHash = "sha256-DwNDEH8Up2kBV/UQkKl564+L/k6tp8YXY920xUsTEdE=";
-              })
-              (grammar {
-                name = "go";
-                version = "v0.23.4";
-                wasmHash = "sha256-bfyOrNrQpU0MrQ2IiFG9Gc3RTYJYLxEPiIu/b55eLWQ=";
-                highlightsHash = "sha256-gRgsmGVH66f6YxboLf1iH7E7j8ie+shUMq7lGkjtCJY=";
-              })
-              (grammar {
-                name = "json";
-                version = "v0.24.8";
-                wasmHash = "sha256-0hGfuY1ZEnGbE/lFhXT4YI0tKd++Rfa+H4YOof4qJAU=";
-                highlightsHash = "sha256-BRFSRGW1au0SJYB5IlTmi2q7v95xGfHQKxNay+J4Iz8=";
-              })
-              cGrammar
-              (grammar {
-                name = "python";
-                version = "v0.25.0";
-                wasmHash = "sha256-FhCLUN9O6aMBaHlCUqtV58k7/Fdl1/oKo+M1dSxRX0c=";
-                highlightsHash = "sha256-pnCPIJOBYY4rOYlyyPHM2JLwwGTqs1oqP5EcPiLnmn4=";
-              })
-              (grammar {
-                name = "bash";
-                version = "v0.25.1";
-                wasmHash = "sha256-gpKRnIig99P7MdDNAlPKWpUxvB7egrBTfyxj3Yq+ano=";
-                highlightsHash = "sha256-t0Ig2VT0hbdibSsrYfN7Ui4S6xgwgD44jlfdeX3JnxE=";
-              })
-              (grammar {
-                name = "css";
-                version = "v0.25.0";
-                wasmHash = "sha256-iiOXf+JxNXzObyVO+Iyb6/OFRgLYBGYFrvakXAITXFk=";
-                highlightsHash = "sha256-I/eUijgXoNBtcSAVjDvuTsW1jap35SSYWkc4s2TbF7I=";
-              })
-              (grammar {
-                name = "html";
-                version = "v0.23.2";
-                wasmHash = "sha256-xI/Ngsfqi/lDGACIun8oxIsrtSh4dBeRaL+dMeOUz4U=";
-                highlightsHash = "sha256-Hrs4EajNwFQ4W4R6Oqxvv3B5+u/Vs9+rW7rSVs1a/c8=";
-              })
-              (grammar {
-                name = "yaml";
-                owner = "tree-sitter-grammars";
-                version = "v0.7.2";
-                wasmHash = "sha256-Cg5evP6wsr8nLQcTlu7tEHssSyYXtp1ZWbE/eLNXpNY=";
-                highlightsHash = "sha256-L7+71coJKNCn4J5Z+PKWSxSjKKfuDOeZJw2QE9zOSaA=";
-              })
-              (grammar {
-                name = "toml";
-                owner = "tree-sitter-grammars";
-                version = "v0.7.0";
-                wasmHash = "sha256-GsaoOCbDWmiFf4Ml4Ax49ry+9Otts5MabPMEH3bl4J8=";
-                highlightsHash = "sha256-L7XGHTOnA4kxIlTJw5Lixd1jE9lY1uX490yt1eCBFwc=";
-              })
-              (grammar {
-                name = "typescript";
-                version = "v0.23.2";
-                wasmHash = "sha256-d4Al21qL4OcPjMw2ceSG3+3dBIwl2einDCbeLhv2+X0=";
-                highlightsHash = "sha256-4MNa24GRJ7/U+FP6xUGefYukR2AkYgHQSkpc4CKKEMU=";
-              })
-              (grammar {
-                name = "markdown";
-                owner = "tree-sitter-grammars";
-                version = "v0.5.3";
-                wasmHash = "sha256-3Z/BKsKATXx9p4fkd0Elsy5Ps8JE5ecDGnfLfdgDYCA=";
-                highlightsHash = "sha256-LrBudmzNZy1JWZ0U85jwf09ffyIIJimT082SB8EHji8=";
-                highlightsPath = "tree-sitter-markdown/queries/highlights.scm";
-              })
-              (compiledGrammar {
-                name = "nix";
-                parser = nixGrammar;
-              })
-            ] ++ commonGrammars)
+            allGrammars
+        );
+
+        # The bundle's grammars built for the host, `<name>.so` each, for the nvim the nvim tests
+        # compare zi with: nixpkgs' nvim can't load Wasm parsers.
+        nvimParsers = pkgs.runCommand "zi-nvim-parsers" { } (
+          ''
+            mkdir -p "$out"
+          ''
+          + pkgs.lib.concatMapStrings (g: ''
+            ln -s ${g.native}/parser "$out/${g.name}.so"
+          '') allGrammars
         );
 
         plugins =
@@ -425,7 +471,13 @@
             ZI_NIX_GRAMMAR_DIR = grammars;
             ZI_PLUGIN_TS_NODE_MODULES = "${pluginTsNodeModules}/node_modules";
             # Plugins the nvim tests load into the nvim they compare against.
-            ZI_NVIM_PLUGIN_PATH = pkgs.lib.concatStringsSep ":" [ "${pkgs.vimPlugins.vim-wordmotion}" ];
+            ZI_NVIM_PLUGIN_PATH = pkgs.lib.concatStringsSep ":" [
+              "${pkgs.vimPlugins.vim-wordmotion}"
+              # The revision the bundled indent queries come from, for its indentexpr.
+              "${nvim-treesitter}"
+            ];
+            # The parsers those tests load into nvim, the bundle's grammars built for the host.
+            ZI_NVIM_PARSER_DIR = nvimParsers;
             shellHook = ''
               export ZI_GRAMMAR_DIR="''${ZI_GRAMMAR_DIR:-$ZI_NIX_GRAMMAR_DIR}"
             '';

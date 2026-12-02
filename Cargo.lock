@@ -5825,6 +5825,7 @@ dependencies = [
  "nvim-rs",
  "tokio",
  "zi",
+ "zi-wasm",
 ]
 
 [[package]]
@@ -5882,6 +5883,7 @@ dependencies = [
  "zi",
  "zi-nvim",
  "zi-tui",
+ "zi-wasm",
 ]
 
 [[package]]

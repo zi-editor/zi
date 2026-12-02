@@ -1,0 +1,73 @@
+filetype: javascript
+indent: spaces 2
+
+==== o after a function's opening brace
+function f() {
+}
+----
+ox<ESC>
+
+==== O on a closing brace
+function f() {
+  return 1;
+}
+----
+2jOx<ESC>
+
+==== o in an object
+const o = {
+  a: 1,
+};
+----
+jox<ESC>
+
+==== o after an arrow function
+const f = () => {
+};
+----
+ox<ESC>
+
+==== o in an array
+const xs = [
+  1,
+];
+----
+jox<ESC>
+
+==== o after an if without braces
+if (x)
+----
+ox<ESC>
+
+==== o after an unfinished call
+f(
+----
+ox<ESC>
+
+==== o in a switch case
+switch (x) {
+  case 1:
+    break;
+}
+----
+jox<ESC>
+
+==== o in a JSX element
+const e = (
+  <div>
+  </div>
+);
+----
+jox<ESC>
+
+==== enter between braces
+function f() {}
+----
+f{a<CR>x<ESC>
+
+==== o in a method chain
+const y = xs
+  .map(f)
+  .filter(g);
+----
+jox<ESC>

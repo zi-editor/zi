@@ -1,0 +1,69 @@
+filetype: nix
+indent: spaces 2
+
+==== o in an attribute set
+{
+  a = 1;
+}
+----
+jox<ESC>
+
+==== o after an opening brace
+{
+}
+----
+ox<ESC>
+
+==== O on a closing brace
+{
+  a = 1;
+}
+----
+2jOx<ESC>
+
+==== o after a let
+let
+  a = 1;
+in
+a
+----
+jox<ESC>
+
+==== o after in
+let
+  a = 1;
+in
+a
+----
+2jox<ESC>
+
+==== o in a list
+[
+  a
+]
+----
+jox<ESC>
+
+==== o after a function head
+{ pkgs, ... }:
+{
+  a = 1;
+}
+----
+2jox<ESC>
+
+==== o in a nested set
+{
+  a = {
+    b = 1;
+  };
+}
+----
+2jox<ESC>
+
+==== o in an indented string
+''
+  text
+''
+----
+jox<ESC>

@@ -1,0 +1,56 @@
+filetype: yaml
+indent: spaces 2
+
+==== o after a mapping key
+a:
+----
+ox<ESC>
+
+==== o after a key with a value
+a:
+  b: 1
+----
+jox<ESC>
+
+==== o in a sequence
+a:
+  - b
+----
+jox<ESC>
+
+==== o after a nested key
+a:
+  b:
+----
+jox<ESC>
+
+==== o after a top level pair
+a: 1
+----
+ox<ESC>
+
+==== o after a sequence item mapping
+- a: 1
+  b: 2
+----
+jox<ESC>
+
+==== o after a block scalar indicator
+a: |
+  text
+----
+ox<ESC>
+
+==== o in a flow sequence
+a: [
+  1,
+]
+----
+jox<ESC>
+
+==== O above a dedented key
+a:
+  b: 1
+c: 2
+----
+2jOx<ESC>
