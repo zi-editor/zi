@@ -162,12 +162,12 @@ async fn bracketed_paste_into_the_command_line_joins_lines() {
 
 #[tokio::test]
 async fn escape_clears_untouched_autoindent() {
-    let cx = new("{").await;
+    let cx = new("    x").await;
     cx.with(|editor| {
         editor.input("A<CR>").unwrap();
         assert_eq!(editor.cursor_line(), "    ");
         editor.input("<Esc>").unwrap();
-        assert_text(editor, "{\n\n");
+        assert_text(editor, "    x\n\n");
     })
     .await;
     cx.cleanup().await;
@@ -175,12 +175,12 @@ async fn escape_clears_untouched_autoindent() {
 
 #[tokio::test]
 async fn escape_clears_untouched_autoindent_after_leaving_its_line() {
-    let cx = new("{").await;
+    let cx = new("    x").await;
     cx.with(|editor| {
         editor.input("A<CR>").unwrap();
         editor.set_cursor(Active, (0, 0));
         editor.input("<Esc>").unwrap();
-        assert_text(editor, "{\n\n");
+        assert_text(editor, "    x\n\n");
     })
     .await;
     cx.cleanup().await;
@@ -188,13 +188,13 @@ async fn escape_clears_untouched_autoindent_after_leaving_its_line() {
 
 #[tokio::test]
 async fn escape_keeps_autoindent_before_text() {
-    let cx = new("{foo").await;
+    let cx = new("    xfoo").await;
     cx.with(|editor| {
-        editor.set_cursor(Active, (0, 1));
+        editor.set_cursor(Active, (0, 5));
         editor.input("i<CR>").unwrap();
         assert_eq!(editor.cursor_line(), "    foo");
         editor.input("<Esc>").unwrap();
-        assert_text(editor, "{\n    foo\n");
+        assert_text(editor, "    x\n    foo\n");
     })
     .await;
     cx.cleanup().await;
