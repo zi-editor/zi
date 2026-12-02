@@ -1,16 +1,21 @@
 mod highlight;
+mod indent_query;
 
 use tree_sitter::{Query, QueryCapture, QueryCursor, Tree};
 use zi_core::PointRange;
 use zi_text::{AnyText, AnyTextMut, Deltas};
 
 pub use self::highlight::{HighlightId, HighlightMap, HighlightName, Theme};
+pub use self::indent_query::{IndentQuery, IndentQueryError};
 use crate::FileType;
 
 pub trait Syntax: Send + Sync + 'static {
     fn file_type(&self) -> FileType;
 
     fn highlights_query(&self) -> &Query;
+
+    /// The language's indent query, if it has one.
+    fn indents_query(&self) -> Option<&IndentQuery>;
 
     /// Set the text of the syntax tree.
     /// Prefer using `edit` if there is a delta available.
