@@ -40,7 +40,6 @@ bitflags::bitflags! {
     #[derive(Debug, Clone, Copy)]
     pub struct BufferFlags: u8 {
         const DIRTY = 1 << 0;
-        const LANGUAGE_SERVICES = 1 << 1;
     }
 
     #[derive(Debug, Clone, Copy)]
@@ -79,6 +78,7 @@ pub struct Settings {
     pub fix_eol: Setting<bool>,
     /// What happens to the buffer once no view shows it.
     pub buf_hidden: Setting<BufHidden>,
+    pub language_services: Setting<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -99,6 +99,7 @@ impl Default for Settings {
             readonly: Setting::new(false),
             fix_eol: Setting::new(true),
             buf_hidden: Setting::new(BufHidden::Hide),
+            language_services: Setting::new(false),
         }
     }
 }
@@ -147,13 +148,12 @@ pub(crate) trait BufferHistory {
 // This wraps the trait to provide common functionality and to make it easier to control method privacy.
 pub struct Buffer {
     marks: Marks,
-    flags: BufferFlags,
     inner: Box<dyn BufferInternal>,
 }
 
 impl Buffer {
     pub(crate) fn new(buffer: impl BufferInternal + 'static) -> Self {
-        Self { inner: buffer.boxed(), flags: BufferFlags::empty(), marks: Marks::default() }
+        Self { inner: buffer.boxed(), marks: Marks::default() }
     }
 
     pub fn id(&self) -> BufferId {
@@ -173,11 +173,7 @@ impl Buffer {
     }
 
     pub fn flags(&self) -> BufferFlags {
-        self.inner.flags() | self.flags
-    }
-
-    pub(crate) fn insert_flags(&mut self, flags: BufferFlags) {
-        self.flags.insert(flags);
+        self.inner.flags()
     }
 
     pub fn text(&self) -> &(dyn AnyText + 'static) {
