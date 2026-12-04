@@ -1,0 +1,7 @@
+import {
+  "test-mbt/command" @command,
+  "test-mbt/zi/language" @language,
+  "test-mbt/zi/lsp" @lsp,
+}
+
+warnings = "-44-78"

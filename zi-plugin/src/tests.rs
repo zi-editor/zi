@@ -10,6 +10,7 @@ fn source(lang: Language) -> &'static Path {
         Language::TypeScript => "src/plugin.ts",
         Language::JavaScript => "src/plugin.js",
         Language::Rust => "src/lib.rs",
+        Language::MoonBit => "dependency/plugin.mbt",
     })
 }
 
@@ -39,6 +40,7 @@ fn scaffold_names_the_plugin() {
         let name = match lang {
             Language::TypeScript | Language::JavaScript => npm_plugin_name(&project).unwrap(),
             Language::Rust => RustPackage::load(&project).unwrap().name,
+            Language::MoonBit => crate::moonbit::module_name(&project).unwrap(),
         };
         assert_eq!(name.as_str(), "my-plugin");
         let source = std::fs::read_to_string(project.join(source(lang))).unwrap();
@@ -101,4 +103,25 @@ fn plugin_names() {
     for name in ["", "My-Plugin", "1a", "-a", "a_b", "a/b", "@scope/a"] {
         assert!(name.parse::<PluginName>().is_err(), "{name}");
     }
+}
+
+#[test]
+fn moonbit_types_keep_the_plugins_files() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let project = dir.path().join("p");
+    scaffold(&project, &"my-plugin".parse()?, Language::MoonBit)?;
+    let pkg = project.join("command/moon.pkg");
+    let top = project.join("command/top.mbt");
+    std::fs::write(&pkg, "// mine\n")?;
+    std::fs::write(&top, "// stale\n")?;
+
+    crate::types(&project)?;
+    assert_eq!(std::fs::read_to_string(&pkg)?, "// mine\n");
+    let top = std::fs::read_to_string(&top)?;
+    assert!(top.contains("declare pub fn Handler::exec"), "{top}");
+    let entry = std::fs::read_to_string(project.join("zi/gen/moon.pkg"))?;
+    assert!(entry.contains(r#""my-plugin/command""#), "{entry}");
+    let editor = std::fs::read_to_string(project.join("zi/editor/moon.pkg"))?;
+    assert!(editor.contains(r#"warnings = "-44-78""#), "{editor}");
+    Ok(())
 }

@@ -46,38 +46,52 @@ pub fn build_plugin(name: &str) -> anyhow::Result<Vec<u8>> {
 }
 
 pub fn build_fixture_plugin(lang: Language) -> anyhow::Result<Vec<u8>> {
-    let (name, fixture) = match lang {
-        Language::TypeScript => ("test-ts", "plugin-ts/plugin.ts"),
-        Language::JavaScript => ("test-js", "plugin-js/plugin.js"),
-        Language::Rust => ("test-rs", "plugin-rs/lib.rs"),
+    let (name, files): (_, &[(&str, &str)]) = match lang {
+        Language::TypeScript => ("test-ts", &[("plugin-ts/plugin.ts", "src/plugin.ts")]),
+        Language::JavaScript => ("test-js", &[("plugin-js/plugin.js", "src/plugin.js")]),
+        Language::Rust => ("test-rs", &[("plugin-rs/lib.rs", "src/lib.rs")]),
+        Language::MoonBit => (
+            "test-mbt",
+            &[
+                ("plugin-mbt/dependency/plugin.mbt", "dependency/plugin.mbt"),
+                ("plugin-mbt/lifecycle/moon.pkg", "lifecycle/moon.pkg"),
+                ("plugin-mbt/lifecycle/plugin.mbt", "lifecycle/plugin.mbt"),
+                ("plugin-mbt/command/moon.pkg", "command/moon.pkg"),
+                ("plugin-mbt/command/plugin.mbt", "command/plugin.mbt"),
+            ],
+        ),
     };
-    build_source_plugin(
-        lang,
-        name,
-        &std::fs::read_to_string(manifest_dir().join("fixtures").join(fixture))?,
-    )
+    let fixtures = manifest_dir().join("fixtures");
+    let files = files
+        .iter()
+        .map(|&(fixture, path)| Ok((path, std::fs::read_to_string(fixtures.join(fixture))?)))
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    let files = files.iter().map(|(path, source)| (*path, source.as_str())).collect::<Vec<_>>();
+    build_source_plugin(lang, name, &files)
 }
 
-pub fn build_source_plugin(lang: Language, name: &str, source: &str) -> anyhow::Result<Vec<u8>> {
-    let source_path = match lang {
-        Language::TypeScript => "src/plugin.ts",
-        Language::JavaScript => "src/plugin.js",
-        Language::Rust => "src/lib.rs",
-    };
+/// Builds a plugin from `zi-plugin`'s template with `files`, by project path, written over it.
+pub fn build_source_plugin(
+    lang: Language,
+    name: &str,
+    files: &[(&str, &str)],
+) -> anyhow::Result<Vec<u8>> {
     let target_dir = plugin_target_dir()?;
     std::fs::create_dir_all(&target_dir)?;
     // A fresh directory per build, so tests building the same plugin at once don't collide.
     let tempdir = tempfile::Builder::new().prefix(name).tempdir_in(&target_dir)?;
     let project = tempdir.path().join(name);
     zi_plugin::scaffold(&project, &name.parse()?, lang)?;
-    std::fs::write(project.join(source_path), source)?;
+    for (path, source) in files {
+        std::fs::write(project.join(path), source)?;
+    }
     match lang {
         Language::TypeScript | Language::JavaScript => {
             let node_modules = std::env::var_os("ZI_PLUGIN_TS_NODE_MODULES")
                 .context("ZI_PLUGIN_TS_NODE_MODULES is not set (the nix shells set it)")?;
             std::os::unix::fs::symlink(node_modules, project.join("node_modules"))?;
         }
-        Language::Rust => {}
+        Language::Rust | Language::MoonBit => {}
     }
     Ok(std::fs::read(zi_plugin::build(&project)?)?)
 }

@@ -6,7 +6,9 @@ use tracing_subscriber::EnvFilter;
 use zi_plugin::{Language, PluginName};
 
 #[derive(Parser)]
-#[command(about = "Create, build and install zi plugins written in TypeScript, JavaScript or Rust")]
+#[command(
+    about = "Create, build and install zi plugins written in TypeScript, JavaScript, Rust or MoonBit"
+)]
 struct Opts {
     #[command(subcommand)]
     command: Cmd,
@@ -23,7 +25,8 @@ enum Cmd {
         #[arg(long, value_enum, default_value_t = Language::TypeScript)]
         lang: Language,
     },
-    /// Regenerate zi's API bindings: `types/` (TypeScript, JavaScript) or `wit/` (Rust).
+    /// Regenerate zi's API bindings: `types/` (TypeScript, JavaScript), `wit/` (Rust), or the
+    /// MoonBit packages `wit-bindgen` generates.
     Types {
         #[arg(default_value = ".")]
         dir: PathBuf,

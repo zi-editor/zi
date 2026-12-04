@@ -10,6 +10,10 @@
       url = "github:nvim-treesitter/nvim-treesitter/main";
       flake = false;
     };
+    moonbit-overlay = {
+      url = "github:moonbit-community/moonbit-overlay";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs =
@@ -18,6 +22,7 @@
       flake-utils,
       rust-overlay,
       nvim-treesitter,
+      moonbit-overlay,
       ...
     }:
     flake-utils.lib.eachDefaultSystem (
@@ -25,7 +30,10 @@
       let
         pkgs = import nixpkgs {
           inherit system;
-          overlays = [ (import rust-overlay) ];
+          overlays = [
+            (import rust-overlay)
+            moonbit-overlay.overlays.default
+          ];
         };
 
         rust = pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
@@ -466,6 +474,8 @@
               # wasmtime-c-api's build script runs cmake.
               pkgs.cmake
             ]
+            # The overlay has MoonBit for x86_64-linux and aarch64-darwin only.
+            ++ pkgs.lib.optional (pkgs.moonbit-bin ? latest) pkgs.moonbit-bin.latest
             ++ extraPackages;
 
             ZI_NIX_GRAMMAR_DIR = grammars;

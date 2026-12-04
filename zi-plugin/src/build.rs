@@ -27,7 +27,12 @@ pub fn build(project: &Path) -> anyhow::Result<PathBuf> {
         Language::Rust => {
             let package = RustPackage::load(project)?;
             let output = prepare_output(project, &package.name)?;
-            encode_component(&cargo_build(project, &package)?, &output)?;
+            encode_component(&std::fs::read(cargo_build(project, &package)?)?, &output)?;
+            Ok(output)
+        }
+        Language::MoonBit => {
+            let output = prepare_output(project, &crate::moonbit::module_name(project)?)?;
+            encode_component(&crate::moonbit::build(project)?, &output)?;
             Ok(output)
         }
     }
@@ -51,10 +56,9 @@ fn componentize(project: &Path, js: &Path, output: &Path) -> anyhow::Result<()> 
         .current_dir(project))
 }
 
-fn encode_component(module: &Path, output: &Path) -> anyhow::Result<()> {
-    let module = std::fs::read(module)?;
+fn encode_component(module: &[u8], output: &Path) -> anyhow::Result<()> {
     let component =
-        wit_component::ComponentEncoder::default().module(&module)?.validate(true).encode()?;
+        wit_component::ComponentEncoder::default().module(module)?.validate(true).encode()?;
     Ok(std::fs::write(output, component)?)
 }
 

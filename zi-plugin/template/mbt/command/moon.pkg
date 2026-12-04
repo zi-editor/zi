@@ -1,0 +1,5 @@
+import {
+  "zi-plugin-template/zi/editor" @editor,
+}
+
+warnings = "-44-78"
