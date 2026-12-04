@@ -14,7 +14,7 @@ use super::db::BufferQueries as _;
 use super::{Active, Client, OpenFlags, SaveFlags, Selector, file_io};
 use crate::buffer::{self, Buffer, BufferFlags, SnapshotFlags, TextBuffer};
 use crate::syntax::Syntax;
-use crate::{BufferId, Editor, FileType, Result, Setting, Theme, event};
+use crate::{BufferId, Editor, FileType, FileTypeError, Result, Setting, Theme, event};
 
 pub(super) enum OpenPlan {
     Reuse(BufferId),
@@ -178,7 +178,7 @@ impl Editor {
         let mut path = path.as_ref().to_path_buf();
         Self::check_open(&mut path, open_flags)?;
 
-        let ft = FileType::detect(&path);
+        let ft = self.language_config.file_types.detect(&path);
         let syntax = self.backend.new_syntax(ft)?;
 
         let plan = self.plan_open(&path, open_flags);
@@ -192,7 +192,7 @@ impl Editor {
                     file.load(&client, replace, open_flags).await?
                 }
             };
-            client.with(move |editor| editor.finish_open(buf, ft, open_flags)).await?;
+            client.with(move |editor| editor.finish_open(buf, open_flags)).await?;
             tracing::debug!(?path, %ft, time = ?start.elapsed(), "opened buffer");
             Ok(buf)
         })
@@ -213,10 +213,13 @@ impl Editor {
         }
     }
 
-    fn finish_open(&mut self, buf: BufferId, ft: FileType, flags: OpenFlags) -> Result<()> {
+    fn finish_open(&mut self, buf: BufferId, flags: OpenFlags) -> Result<()> {
         if !self.has_buffer(buf) {
             bail!("buffer {buf:?} was removed while it was opening");
         }
+        // File types may have been added while the file loaded.
+        self.redetect_file_type(buf)?;
+        let ft = self[buf].file_type();
         if !flags.contains(OpenFlags::BACKGROUND) {
             self.set_buffer(Active, buf);
         }
@@ -225,6 +228,46 @@ impl Editor {
             self.spawn_language_services_for_ft(ft)?;
         }
         self.dispatch(event::DidOpenBuffer { buf });
+        Ok(())
+    }
+
+    /// Detect files with any of `extensions` or `filenames` as `ft`, replacing earlier mappings
+    /// of them, and switch open buffers whose file type that changes.
+    pub fn add_file_type(
+        &mut self,
+        ft: FileType,
+        extensions: &[impl AsRef<str>],
+        filenames: &[impl AsRef<str>],
+    ) -> Result<(), FileTypeError> {
+        self.language_config.file_types.add(ft, extensions, filenames)?;
+        let bufs = self.buffers().map(Buffer::id).collect::<Vec<_>>();
+        for buf in bufs {
+            if let Err(err) = self.redetect_file_type(buf) {
+                tracing::error!(?buf, %ft, error = &*err, "couldn't switch buffer's file type");
+                self.set_error(err);
+            }
+        }
+        Ok(())
+    }
+
+    /// Switch a file's buffer to the file type its path is detected as now, if that changed.
+    fn redetect_file_type(&mut self, buf: BufferId) -> Result<()> {
+        let Some(path) = self[buf].file_path() else { return Ok(()) };
+        let ft = self.language_config.file_types.detect(&path);
+        let old = self[buf].file_type();
+        if ft == old {
+            return Ok(());
+        }
+
+        tracing::debug!(?buf, ?path, %old, new = %ft, "switching buffer's file type");
+        let syntax = self.backend.new_syntax(ft)?;
+        let theme = self.theme();
+        self.buffer_mut(buf).set_file_type(ft, syntax, &theme.read());
+        if *self[buf].settings().language_services.read() {
+            self.spawn_language_services_for_ft(ft)?;
+            // Services that are already running learn of the buffer from this.
+            self.dispatch(event::DidOpenBuffer { buf });
+        }
         Ok(())
     }
 

@@ -427,3 +427,36 @@ async fn lsp_set_languageservices_starts_services() -> zi::Result<()> {
     cx.cleanup().await;
     Ok(())
 }
+
+#[tokio::test]
+async fn lsp_starts_for_buffer_whose_file_type_is_added() -> zi::Result<()> {
+    let cx = new("").await;
+    let ft = zi::FileType::from_name("zitest");
+    let service_id = LanguageServiceId::from("startup-added-file-type");
+    let (opened_tx, mut opened_rx) = mpsc::unbounded_channel();
+    cx.setup_lang_server(ft, service_id, (), move |builder| {
+        builder.notification::<notification::DidOpenTextDocument>(move |_st, params| {
+            let lsp_types::TextDocumentItem { uri, language_id, .. } = params.text_document;
+            opened_tx.send((uri, language_id)).unwrap();
+            Ok(())
+        })
+    })
+    .await;
+
+    let dir = cx.tempdir()?;
+    let path = dir.join("a.zt");
+    std::fs::write(&path, "a")?;
+    let buf = cx.open(&path, zi::OpenFlags::LANGUAGE_SERVICES).await?;
+    assert_eq!(cx.with(move |editor| editor[buf].file_type()).await, zi::filetype!(text));
+
+    let mut initialized = on_initialized(service_id);
+    cx.with(move |editor| editor.add_file_type(ft, &["zt"], &[] as &[&str])).await.unwrap();
+    initialized.recv().await.unwrap();
+
+    let (uri, language_id) = opened_rx.recv().await.unwrap();
+    assert_eq!(uri, Url::from_file_path(&path).unwrap());
+    assert_eq!(language_id, "zitest");
+
+    cx.cleanup().await;
+    Ok(())
+}

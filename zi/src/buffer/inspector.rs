@@ -36,6 +36,10 @@ impl BufferInternal for InspectorBuffer {
         panic!("inspector buffer has no backing file")
     }
 
+    fn set_file_type(&mut self, _: Internal, _: FileType, _: Option<Box<dyn Syntax>>, _: &Theme) {
+        panic!("inspector buffer has no backing file")
+    }
+
     fn url(&self) -> &Url {
         &self.url
     }

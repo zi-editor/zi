@@ -136,6 +136,24 @@ interface lsp {
 
 interface language {
     add: func(filetype: string, language-servers: list<string>) -> result<_, string>;
+
+    /// Why `add-filetype` rejected a mapping.
+    variant filetype-error {
+        /// The extension is empty or contains a `.` or a path separator. Give `rs`, not `.rs`.
+        invalid-extension(string),
+        /// The file name is empty, `.`, `..`, or contains a path separator.
+        invalid-filename(string),
+    }
+
+    /// Detect files with any of these extensions or file names as `filetype`, replacing earlier
+    /// mappings of them, built-in ones included. A file name match wins over an extension match.
+    /// Open buffers whose file type this changes switch to the new one.
+    /// Adds nothing if any extension or file name is invalid.
+    add-filetype: func(
+        filetype: string,
+        extensions: list<string>,
+        filenames: list<string>,
+    ) -> result<_, filetype-error>;
 }
 
 interface options {

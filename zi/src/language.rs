@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::path::Path;
 use std::sync::OnceLock;
@@ -150,71 +150,6 @@ impl FileType {
         ft(name)
     }
 
-    pub fn detect(path: &Path) -> Self {
-        let filename = path.file_name().and_then(|name| name.to_str());
-        let extension = path.extension().and_then(|ext| ext.to_str());
-        match (filename, extension) {
-            (Some(".bash_profile" | ".bashrc" | ".profile"), _) => filetype!(bash),
-            (Some("CMakeLists.txt"), _) => filetype!(cmake),
-            (Some("Containerfile" | "Dockerfile"), _) => filetype!(dockerfile),
-            (Some("GNUmakefile" | "Makefile" | "makefile"), _) => filetype!(make),
-            (Some("Gemfile" | "Rakefile"), _) => filetype!(ruby),
-            (Some(name), _)
-                if name.starts_with("Dockerfile.") || name.starts_with("Containerfile.") =>
-            {
-                filetype!(dockerfile)
-            }
-            (_, Some("bash" | "sh")) => filetype!(bash),
-            (_, Some("c" | "h")) => filetype!(c),
-            (_, Some("C" | "cc" | "cpp" | "cxx" | "hh" | "hpp" | "hxx")) => filetype!(cpp),
-            (_, Some("cmake")) => filetype!(cmake),
-            (_, Some("cs")) => filetype!(c_sharp),
-            (_, Some("css")) => filetype!(css),
-            (_, Some("dart")) => filetype!(dart),
-            (_, Some("diff" | "patch")) => filetype!(diff),
-            (_, Some("dockerfile" | "containerfile")) => filetype!(dockerfile),
-            (_, Some("ex" | "exs")) => filetype!(elixir),
-            (_, Some("fs" | "fsi" | "fsx")) => filetype!(fsharp),
-            (_, Some("go")) => filetype!(go),
-            (_, Some("gql" | "graphql" | "graphqls")) => filetype!(graphql),
-            (_, Some("gradle" | "groovy")) => filetype!(groovy),
-            (_, Some("gqlt")) => filetype!(gqlt),
-            (_, Some("hs")) => filetype!(haskell),
-            (_, Some("htm" | "html")) => filetype!(html),
-            (_, Some("ini")) => filetype!(ini),
-            (_, Some("java")) => filetype!(java),
-            (_, Some("cjs" | "js" | "jsx" | "mjs")) => filetype!(javascript),
-            (_, Some("json")) => filetype!(json),
-            (_, Some("kt" | "kts")) => filetype!(kotlin),
-            (_, Some("lua")) => filetype!(lua),
-            (_, Some("mk")) => filetype!(make),
-            (_, Some("m")) => filetype!(objc),
-            (_, Some("markdown" | "md")) => filetype!(markdown),
-            (_, Some("nix")) => filetype!(nix),
-            (_, Some("ml")) => filetype!(ocaml),
-            (_, Some("pl" | "pm")) => filetype!(perl),
-            (_, Some("php")) => filetype!(php),
-            (_, Some("proto")) => filetype!(proto),
-            (_, Some("ps1" | "psd1" | "psm1")) => filetype!(powershell),
-            (_, Some("py" | "pyi")) => filetype!(python),
-            (_, Some("R" | "r")) => filetype!(r),
-            (_, Some("rb")) => filetype!(ruby),
-            (_, Some("rs")) => filetype!(rust),
-            (_, Some("scala" | "sc")) => filetype!(scala),
-            (_, Some("sql")) => filetype!(sql),
-            (_, Some("svelte")) => filetype!(svelte),
-            (_, Some("swift")) => filetype!(swift),
-            (_, Some("toml")) => filetype!(toml),
-            (_, Some("cts" | "mts" | "ts")) => filetype!(typescript),
-            (_, Some("tsx")) => filetype!(tsx),
-            (_, Some("vue")) => filetype!(vue),
-            (_, Some("xml" | "xsd" | "xsl" | "xslt")) => filetype!(xml),
-            (_, Some("yaml" | "yml")) => filetype!(yaml),
-            (_, Some("zig")) => filetype!(zig),
-            _ => filetype!(text),
-        }
-    }
-
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -226,6 +161,169 @@ impl AsRef<Path> for FileType {
         self.as_str().as_ref()
     }
 }
+
+/// Maps file extensions and file names to file types.
+#[derive(Debug, Clone)]
+pub struct FileTypes {
+    extensions: HashMap<Box<str>, FileType>,
+    filenames: HashMap<Box<str>, FileType>,
+}
+
+impl Default for FileTypes {
+    /// The file types zi detects without any configuration.
+    fn default() -> Self {
+        let mut fts = Self { extensions: HashMap::new(), filenames: HashMap::new() };
+        fts.builtin("bash").extensions(&["bash", "sh"]).filenames(&[
+            ".bash_profile",
+            ".bashrc",
+            ".profile",
+        ]);
+        fts.builtin("c").extensions(&["c", "h"]);
+        fts.builtin("cpp").extensions(&["C", "cc", "cpp", "cxx", "hh", "hpp", "hxx"]);
+        fts.builtin("cmake").extensions(&["cmake"]).filenames(&["CMakeLists.txt"]);
+        fts.builtin("c_sharp").extensions(&["cs"]);
+        fts.builtin("css").extensions(&["css"]);
+        fts.builtin("dart").extensions(&["dart"]);
+        fts.builtin("diff").extensions(&["diff", "patch"]);
+        fts.builtin("dockerfile")
+            .extensions(&["dockerfile", "containerfile"])
+            .filenames(&["Containerfile", "Dockerfile"]);
+        fts.builtin("elixir").extensions(&["ex", "exs"]);
+        fts.builtin("fsharp").extensions(&["fs", "fsi", "fsx"]);
+        fts.builtin("go").extensions(&["go"]);
+        fts.builtin("graphql").extensions(&["gql", "graphql", "graphqls"]);
+        fts.builtin("groovy").extensions(&["gradle", "groovy"]);
+        fts.builtin("gqlt").extensions(&["gqlt"]);
+        fts.builtin("haskell").extensions(&["hs"]);
+        fts.builtin("html").extensions(&["htm", "html"]);
+        fts.builtin("ini").extensions(&["ini"]);
+        fts.builtin("java").extensions(&["java"]);
+        fts.builtin("javascript").extensions(&["cjs", "js", "jsx", "mjs"]);
+        fts.builtin("json").extensions(&["json"]);
+        fts.builtin("kotlin").extensions(&["kt", "kts"]);
+        fts.builtin("lua").extensions(&["lua"]);
+        fts.builtin("make").extensions(&["mk"]).filenames(&["GNUmakefile", "Makefile", "makefile"]);
+        fts.builtin("objc").extensions(&["m"]);
+        fts.builtin("markdown").extensions(&["markdown", "md"]);
+        fts.builtin("nix").extensions(&["nix"]);
+        fts.builtin("ocaml").extensions(&["ml"]);
+        fts.builtin("perl").extensions(&["pl", "pm"]);
+        fts.builtin("php").extensions(&["php"]);
+        fts.builtin("proto").extensions(&["proto"]);
+        fts.builtin("powershell").extensions(&["ps1", "psd1", "psm1"]);
+        fts.builtin("python").extensions(&["py", "pyi"]);
+        fts.builtin("r").extensions(&["R", "r"]);
+        fts.builtin("ruby").extensions(&["rb"]).filenames(&["Gemfile", "Rakefile"]);
+        fts.builtin("rust").extensions(&["rs"]);
+        fts.builtin("scala").extensions(&["scala", "sc"]);
+        fts.builtin("sql").extensions(&["sql"]);
+        fts.builtin("svelte").extensions(&["svelte"]);
+        fts.builtin("swift").extensions(&["swift"]);
+        fts.builtin("toml").extensions(&["toml"]);
+        fts.builtin("typescript").extensions(&["cts", "mts", "ts"]);
+        fts.builtin("tsx").extensions(&["tsx"]);
+        fts.builtin("vue").extensions(&["vue"]);
+        fts.builtin("xml").extensions(&["xml", "xsd", "xsl", "xslt"]);
+        fts.builtin("yaml").extensions(&["yaml", "yml"]);
+        fts.builtin("zig").extensions(&["zig"]);
+        fts
+    }
+}
+
+/// Adds a built-in file type's mappings to [`FileTypes`].
+struct Builtin<'a> {
+    file_types: &'a mut FileTypes,
+    ft: FileType,
+}
+
+impl Builtin<'_> {
+    fn extensions(self, extensions: &[&str]) -> Self {
+        self.file_types
+            .add(self.ft, extensions, &[] as &[&str])
+            .expect("invalid built-in extension");
+        self
+    }
+
+    fn filenames(self, filenames: &[&str]) -> Self {
+        self.file_types
+            .add(self.ft, &[] as &[&str], filenames)
+            .expect("invalid built-in file name");
+        self
+    }
+}
+
+impl FileTypes {
+    fn builtin(&mut self, name: &str) -> Builtin<'_> {
+        Builtin { file_types: self, ft: FileType::from_name(name) }
+    }
+
+    /// The file type of `path`: by file name, then by extension, otherwise `text`.
+    pub fn detect(&self, path: &Path) -> FileType {
+        if let Some(filename) = path.file_name().and_then(|name| name.to_str()) {
+            if let Some(&ft) = self.filenames.get(filename) {
+                return ft;
+            }
+            if filename.starts_with("Dockerfile.") || filename.starts_with("Containerfile.") {
+                return filetype!(dockerfile);
+            }
+        }
+
+        path.extension()
+            .and_then(|ext| ext.to_str())
+            .and_then(|ext| self.extensions.get(ext))
+            .copied()
+            .unwrap_or(filetype!(text))
+    }
+
+    /// Detect files with any of `extensions` (without the `.`) or `filenames` as `ft`.
+    /// Replaces any earlier mapping of the same extension or file name.
+    /// Adds nothing if any extension or file name is invalid.
+    pub fn add(
+        &mut self,
+        ft: FileType,
+        extensions: &[impl AsRef<str>],
+        filenames: &[impl AsRef<str>],
+    ) -> Result<(), FileTypeError> {
+        if let Some(ext) = extensions.iter().map(AsRef::as_ref).find(|ext| {
+            ext.is_empty() || ext.contains('.') || ext.chars().any(std::path::is_separator)
+        }) {
+            return Err(FileTypeError::InvalidExtension(ext.into()));
+        }
+        if let Some(name) = filenames.iter().map(AsRef::as_ref).find(|name| {
+            matches!(*name, "" | "." | "..") || name.chars().any(std::path::is_separator)
+        }) {
+            return Err(FileTypeError::InvalidFilename(name.into()));
+        }
+
+        self.extensions.extend(extensions.iter().map(|ext| (ext.as_ref().into(), ft)));
+        self.filenames.extend(filenames.iter().map(|name| (name.as_ref().into(), ft)));
+        Ok(())
+    }
+}
+
+/// Why [`FileTypes::add`] rejected a mapping.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FileTypeError {
+    /// The extension is empty or contains a `.` or a path separator.
+    InvalidExtension(Box<str>),
+    /// The file name is empty, `.`, `..`, or contains a path separator.
+    InvalidFilename(Box<str>),
+}
+
+impl fmt::Display for FileTypeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            FileTypeError::InvalidExtension(ext) => {
+                write!(f, "invalid extension `{ext}`: give it without the `.` or a path")
+            }
+            FileTypeError::InvalidFilename(name) => {
+                write!(f, "invalid file name `{name}`: give a file name, not a path")
+            }
+        }
+    }
+}
+
+impl std::error::Error for FileTypeError {}
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LanguageServiceId(Ustr);
@@ -255,6 +353,7 @@ impl fmt::Display for LanguageServiceId {
 #[derive(Default)]
 pub struct Config {
     pub languages: BTreeMap<FileType, LanguageConfig>,
+    pub(crate) file_types: FileTypes,
     pub(crate) language_services:
         BTreeMap<LanguageServiceId, Box<dyn LanguageServiceConfig + Send>>,
 }
@@ -272,7 +371,11 @@ impl Config {
             }
         }
 
-        Ok(Self { languages, language_services: language_servers })
+        Ok(Self {
+            languages,
+            file_types: FileTypes::default(),
+            language_services: language_servers,
+        })
     }
 
     pub fn add_language(
@@ -282,6 +385,10 @@ impl Config {
     ) -> &mut Self {
         self.languages.insert(file_type.into(), config);
         self
+    }
+
+    pub fn file_types(&self) -> &FileTypes {
+        &self.file_types
     }
 
     pub fn has_language_service(&self, id: LanguageServiceId) -> bool {
@@ -315,3 +422,6 @@ impl LanguageConfig {
         Self { language_services: language_servers.into_iter().collect() }
     }
 }
+
+#[cfg(test)]
+mod tests;
