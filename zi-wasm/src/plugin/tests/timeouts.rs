@@ -29,8 +29,11 @@ export const command = { Handler };
 #[cfg_attr(test, mutants::skip)]
 async fn plugins_initialize_concurrently_within_a_timeout() -> anyhow::Result<()> {
     with_editor(async |client| {
-        let spin =
-            compile(&build_source_plugin(Language::JavaScript, "test-spin", SPIN_IN_INITIALIZE)?)?;
+        let spin = compile(&build_source_plugin(
+            Language::JavaScript,
+            "test-spin",
+            &[("src/plugin.js", SPIN_IN_INITIALIZE)],
+        )?)?;
         let ok = compile(&build_fixture_plugin(Language::JavaScript)?)?;
 
         let manager = Arc::new(PluginManager::default());
@@ -92,7 +95,11 @@ async fn a_plugin_command_that_runs_too_long_stops_the_plugin() -> anyhow::Resul
         let timeout = Duration::from_millis(300);
         client.with(move |editor| editor.settings().plugin_command_timeout.write(timeout)).await;
 
-        let wasm = build_source_plugin(Language::JavaScript, "test-spin-command", SPIN_IN_COMMAND)?;
+        let wasm = build_source_plugin(
+            Language::JavaScript,
+            "test-spin-command",
+            &[("src/plugin.js", SPIN_IN_COMMAND)],
+        )?;
         let mut store = store(&client);
         let plugin = instantiate(&mut store, &wasm).await?;
         let host = PluginHost::new(Arc::new(PluginManager::default()), store, plugin);

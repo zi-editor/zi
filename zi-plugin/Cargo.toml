@@ -13,7 +13,10 @@ clap = { version = "4.5.1", features = ["derive"] }
 serde_json = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
-wit-component = "0.263"
+wit-bindgen-core = "0.64"
+wit-bindgen-moonbit = "0.64"
+wit-component = "0.264"
+wit-parser = "0.264"
 zi-core = { workspace = true }
 
 [dev-dependencies]

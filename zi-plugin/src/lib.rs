@@ -5,6 +5,7 @@ use anyhow::{Context as _, ensure};
 
 mod build;
 mod language;
+mod moonbit;
 mod name;
 mod process;
 #[cfg(test)]
@@ -41,7 +42,7 @@ pub fn install_toolchain(project: &Path) -> anyhow::Result<()> {
         Language::TypeScript | Language::JavaScript => {
             run(Command::new("npm").arg("install").current_dir(project))
         }
-        Language::Rust => Ok(()),
+        Language::Rust | Language::MoonBit => Ok(()),
     }
 }
 
@@ -54,6 +55,7 @@ pub fn types(project: &Path) -> anyhow::Result<()> {
                 .current_dir(project))
         }
         Language::Rust => write_wit(&project.join("wit")),
+        Language::MoonBit => moonbit::types(project),
     }
 }
 

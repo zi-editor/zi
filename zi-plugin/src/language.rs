@@ -18,16 +18,20 @@ pub enum Language {
     JavaScript,
     #[value(name = "rust", alias = "rs")]
     Rust,
+    #[value(name = "moonbit", alias = "mbt")]
+    MoonBit,
 }
 
 impl Language {
-    pub(crate) const ALL: [Self; 3] = [Self::TypeScript, Self::JavaScript, Self::Rust];
+    pub(crate) const ALL: [Self; 4] =
+        [Self::TypeScript, Self::JavaScript, Self::Rust, Self::MoonBit];
 
     fn marker(self) -> &'static Path {
         Path::new(match self {
             Self::TypeScript => "src/plugin.ts",
             Self::JavaScript => "src/plugin.js",
             Self::Rust => "Cargo.toml",
+            Self::MoonBit => crate::moonbit::MODULE_FILE,
         })
     }
 
@@ -54,6 +58,16 @@ impl Language {
                 ("Cargo.lock", include_str!("../template/rs/Cargo.lock")),
                 (".gitignore", include_str!("../template/rs/.gitignore")),
                 ("src/lib.rs", include_str!("../template/rs/src/lib.rs")),
+            ],
+            Self::MoonBit => vec![
+                ("moon.mod", include_str!("../template/mbt/moon.mod")),
+                (".gitignore", include_str!("../template/mbt/.gitignore")),
+                ("dependency/moon.pkg", include_str!("../template/mbt/dependency/moon.pkg")),
+                ("dependency/plugin.mbt", include_str!("../template/mbt/dependency/plugin.mbt")),
+                ("lifecycle/moon.pkg", include_str!("../template/mbt/lifecycle/moon.pkg")),
+                ("lifecycle/plugin.mbt", include_str!("../template/mbt/lifecycle/plugin.mbt")),
+                ("command/moon.pkg", include_str!("../template/mbt/command/moon.pkg")),
+                ("command/plugin.mbt", include_str!("../template/mbt/command/plugin.mbt")),
             ],
         }
     }

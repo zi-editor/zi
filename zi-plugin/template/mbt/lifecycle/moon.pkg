@@ -1,0 +1,5 @@
+import {
+  "zi-plugin-template/command" @command,
+}
+
+warnings = "-44-78"
