@@ -78,6 +78,7 @@ pub struct Settings {
     pub fix_eol: Setting<bool>,
     /// What happens to the buffer once no view shows it.
     pub buf_hidden: Setting<BufHidden>,
+    pub language_services: Setting<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,6 +99,7 @@ impl Default for Settings {
             readonly: Setting::new(false),
             fix_eol: Setting::new(true),
             buf_hidden: Setting::new(BufHidden::Hide),
+            language_services: Setting::new(false),
         }
     }
 }

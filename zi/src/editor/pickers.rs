@@ -29,7 +29,7 @@ impl Editor {
                         if path.is_dir() {
                             editor.open_file_explorer(path);
                         } else {
-                            match editor.open(path, OpenFlags::SPAWN_LANGUAGE_SERVICES) {
+                            match editor.open(path, OpenFlags::LANGUAGE_SERVICES) {
                                 Ok(fut) => editor.spawn("explorer open", async move {
                                     let _ = fut.await?;
                                     Ok(())

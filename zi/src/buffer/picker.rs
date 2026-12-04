@@ -151,7 +151,7 @@ where
         // We can close any of the views, they are all in the same group
         editor.close_view(self.preview);
 
-        let fut = editor.open(path, OpenFlags::SPAWN_LANGUAGE_SERVICES);
+        let fut = editor.open(path, OpenFlags::LANGUAGE_SERVICES);
         editor.callback("confirm selection", async move { fut?.await }, move |editor, buf| {
             if !editor.has_buffer(buf) {
                 return Ok(());

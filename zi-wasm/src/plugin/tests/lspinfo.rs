@@ -80,10 +80,10 @@ async fn report_running_and_failed_services() -> anyhow::Result<()> {
         plugin.zi_api_lifecycle().call_initialize(&mut store).await?;
 
         let initialized = on_initialized("gopls".into());
-        open(&client, go_test_file(), zi::OpenFlags::SPAWN_LANGUAGE_SERVICES).await?;
+        open(&client, go_test_file(), zi::OpenFlags::LANGUAGE_SERVICES).await?;
         initialized.await?;
 
-        let flags = zi::OpenFlags::SPAWN_LANGUAGE_SERVICES | zi::OpenFlags::READONLY;
+        let flags = zi::OpenFlags::LANGUAGE_SERVICES | zi::OpenFlags::READONLY;
         let res = open(&client, manifest_dir().join("Cargo.toml"), flags).await;
         assert!(res.is_err(), "starting a missing executable should fail");
 

@@ -463,7 +463,7 @@ impl api::language::Host for HostState {
         Ok(self
             .client()
             .with(move |editor| {
-                let config = editor.language_config_mut();
+                let config = editor.language_config();
                 let ids = language_servers.iter().map(|id| LanguageServiceId::new(id.as_str()));
                 if let Some(id) = ids.clone().find(|&id| !config.has_language_service(id)) {
                     return Err(format!(
@@ -476,7 +476,11 @@ impl api::language::Host for HostState {
                         "language server `{id}` is listed more than once for language `{filetype}`"
                     ));
                 }
-                config.add_language(FileType::from_name(&filetype), LanguageConfig::new(ids));
+                let ft = FileType::from_name(&filetype);
+                if let Err(err) = editor.add_language(ft, LanguageConfig::new(ids)) {
+                    tracing::error!(%ft, error = &*err, "couldn't start language servers");
+                    editor.set_error(err);
+                }
                 Ok(())
             })
             .await)

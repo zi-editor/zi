@@ -16,8 +16,8 @@ use crate::buffer::picker::{BufferPicker, BufferPickerEntry};
 use crate::language_service::{LanguageServiceInstance, StartError, lstypes};
 use crate::lstypes::{TextExt, WorkspaceFolder};
 use crate::{
-    BufferId, Editor, FileType, LanguageClient, LanguageService, LanguageServiceId, Location,
-    OpenFlags, ViewId,
+    BufferId, Editor, FileType, LanguageClient, LanguageConfig, LanguageService, LanguageServiceId,
+    Location, OpenFlags, ViewId,
 };
 
 impl Editor {
@@ -199,7 +199,18 @@ impl Editor {
         }
     }
 
-    pub(super) fn spawn_language_services_for_ft(&mut self, ft: FileType) -> Result<()> {
+    pub fn add_language(&mut self, ft: FileType, config: LanguageConfig) -> Result<()> {
+        self.language_config.add_language(ft, config);
+        if self
+            .buffers()
+            .any(|buf| buf.file_type() == ft && *buf.settings().language_services.read())
+        {
+            self.spawn_language_services_for_ft(ft)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn spawn_language_services_for_ft(&mut self, ft: FileType) -> Result<()> {
         let Some(config) = self.language_config.languages.get(&ft) else {
             tracing::debug!(%ft, "no language servers configured for file type");
             return Ok(());
@@ -378,8 +389,7 @@ impl Editor {
             .map_err(|()| anyhow::anyhow!("lsp returned non-file uri: {}", location.url))?;
 
         let from = self.current_location();
-        let open_fut =
-            self.open(path, OpenFlags::SPAWN_LANGUAGE_SERVICES | OpenFlags::BACKGROUND)?;
+        let open_fut = self.open(path, OpenFlags::LANGUAGE_SERVICES | OpenFlags::BACKGROUND)?;
         let client = self.client();
         Ok(async move {
             let buf = open_fut.await?;

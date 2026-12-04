@@ -102,10 +102,7 @@ pub(crate) async fn start_gopls(cx: &TestContext, args: &[&str]) -> zi::Result<z
     let mut initialized = on_initialized(service_id);
     let buf = cx
         .with(move |editor| {
-            editor.open(
-                "tests/zi-lsp/testdirs/lsp-test/main.go",
-                zi::OpenFlags::SPAWN_LANGUAGE_SERVICES,
-            )
+            editor.open("tests/zi-lsp/testdirs/lsp-test/main.go", zi::OpenFlags::LANGUAGE_SERVICES)
         })
         .await?
         .await?;
