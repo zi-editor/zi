@@ -27,6 +27,7 @@ use crate::keymap::Keymap;
 use crate::private::Internal;
 use crate::syntax::{HighlightId, Syntax, Theme};
 use crate::{Client, Editor, FileType, Point, PointRange, Size, Url};
+pub use zi_indent::IndentSettings;
 
 impl Selector<Self> for BufferId {
     #[inline]
@@ -77,12 +78,6 @@ pub struct Settings {
     pub fix_eol: Setting<bool>,
     /// What happens to the buffer once no view shows it.
     pub buf_hidden: Setting<BufHidden>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum IndentSettings {
-    Spaces(u8),
-    Tabs,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

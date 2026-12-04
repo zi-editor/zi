@@ -6,9 +6,9 @@ use super::state::{InsertEdit, State};
 use super::{Active, EditError, Selector, mode, set_error_if};
 use crate::buffer::{IndentSettings, SnapshotFlags};
 use crate::completion::Completion;
-use crate::indent::{Open, newline_indent};
 use crate::view::SetCursorFlags;
-use crate::{Editor, Mode, Point, ViewId, event};
+use crate::{AnyText, BufferId, Editor, IndentQuery, Mode, Point, ViewId, event};
+use tree_sitter::Tree;
 
 impl Editor {
     pub(super) fn insert_to_normal(&mut self) {
@@ -134,7 +134,7 @@ impl Editor {
         match c {
             '\n' => {
                 self.set_cursor_bytewise(view_id, cursor_byte + c.len_utf8());
-                self.indent_newline(view_id)?;
+                self.indent_new_line(view_id, zi_indent::Open::Below)?;
                 self.track_autoindent(view_id);
             }
             _ => {
@@ -223,28 +223,23 @@ impl Editor {
         }
     }
 
-    fn indent_newline(&mut self, selector: impl Selector<ViewId>) -> Result<(), EditError> {
-        let (view, buf) = self.get(selector);
-        let text = self[buf].text();
+    /// Indent the line `<CR>` or `o` opened at the cursor, as vim does with `autoindent` and
+    /// nvim-treesitter's `indentexpr`.
+    /// Indent the cursor's line, just opened `from` its reference line, as vim does with
+    /// `autoindent` and nvim-treesitter's `indentexpr`, and put the cursor after the indent.
+    pub(super) fn indent_new_line(
+        &mut self,
+        view: ViewId,
+        from: zi_indent::Open,
+    ) -> Result<(), EditError> {
+        let (view, buf) = self.get(view);
         let line = self[view].cursor().line();
-        let leading = text.line(line).map_or(0, |slice| slice.indent());
-
         let settings = self[buf].settings();
-        let (tab_width, indent_settings) = (*settings.tab_width.read(), *settings.indent.read());
-        let file_type = self[buf].file_type();
-        let indent =
-            line.checked_sub(1).and_then(|prev| text.line(prev)).map_or_else(String::new, |prev| {
-                newline_indent(&prev, Open::Below, file_type, tab_width, indent_settings)
-            });
-        if leading == 0 && indent.is_empty() {
-            return Ok(());
-        }
-
-        let start_byte = text.line_to_byte(line);
-        let col = indent.len();
-        self.edit(buf, &Deltas::new([Delta::new(start_byte..start_byte + leading, indent)]))?;
-        self.set_cursor(view, Point::new(line, col));
-        Ok(())
+        let style = zi_indent::IndentStyle {
+            tab_width: *settings.tab_width.read(),
+            indent: *settings.indent.read(),
+        };
+        zi_indent::indent_new_line(&mut NewLine { editor: self, view, buf }, line, from, style)
     }
 
     pub fn insert(&mut self, selector: impl Selector<ViewId>, text: &str) -> Result<(), EditError> {
@@ -252,6 +247,39 @@ impl Editor {
         for c in text.chars() {
             self.insert_char(view, c)?;
         }
+        Ok(())
+    }
+}
+
+/// The view and buffer of a line `<CR>`, `o` or `O` opened, for [`zi_indent::indent_new_line`].
+struct NewLine<'a> {
+    editor: &'a mut Editor,
+    view: ViewId,
+    buf: BufferId,
+}
+
+impl zi_indent::IndentTarget for NewLine<'_> {
+    type Error = EditError;
+
+    fn text(&self) -> &dyn AnyText {
+        self.editor[self.buf].text()
+    }
+
+    fn syntax(&self) -> Option<(&Tree, &IndentQuery)> {
+        let syntax = self.editor[self.buf].syntax()?;
+        Some((syntax.tree()?, syntax.indents_query()?))
+    }
+
+    /// Also puts the cursor after the indent.
+    fn set_indent(&mut self, line: usize, indent: &str) -> Result<(), EditError> {
+        let text = self.editor[self.buf].text();
+        let leading = text.line(line).map_or(0, |slice| slice.indent());
+        let start_byte = text.line_to_byte(line);
+        if text.byte_slice(start_byte..start_byte + leading).dyn_to_cow() != indent {
+            let delta = Delta::new(start_byte..start_byte + leading, indent.to_owned());
+            self.editor.edit(self.buf, &Deltas::new([delta]))?;
+        }
+        self.editor.set_cursor(self.view, Point::new(line, indent.len()));
         Ok(())
     }
 }

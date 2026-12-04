@@ -31,7 +31,13 @@ install-grammars: build-grammars
         mkdir -p "$language_dir"; \
         install -m 0644 "$source_dir/language.wasm" "$language_dir/language.wasm"; \
         install -m 0644 "$source_dir/highlights.scm" "$language_dir/highlights.scm"; \
-    done
+        if [ -f "$source_dir/indents.scm" ]; then \
+            install -m 0644 "$source_dir/indents.scm" "$language_dir/indents.scm"; \
+        else \
+            rm -f "$language_dir/indents.scm"; \
+        fi; \
+    done; \
+    install -m 0644 "{{grammar-output}}/NOTICE" "{{grammar-output}}/nvim-treesitter-LICENSE" "$grammar_dir/"
 
 test *FLAGS:
     cargo nextest run --workspace --exclude 'plugin-*' {{FLAGS}}

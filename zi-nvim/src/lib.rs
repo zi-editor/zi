@@ -7,6 +7,7 @@ use std::str::FromStr;
 use anyhow::{Context, ensure};
 use nvim_rs::error::LoopError;
 use tokio::process::{ChildStdin, Command};
+use zi::buffer::IndentSettings;
 use zi::input::KeySequence;
 
 /// A fixture is a list of test cases. See [`TestCase`] for more information.
@@ -16,7 +17,8 @@ pub struct Fixture {
 }
 
 /// A test case is a text buffer and a sequence of key inputs.
-/// Text format:
+/// Text format, after optional `key: value` lines that set [`BufferOptions`] for every case in
+/// the file (`filetype: rust`, `indent: tabs` or `indent: spaces 2`):
 /// ```text
 /// ==== any text here until new line
 /// some text
@@ -33,6 +35,40 @@ pub struct Fixture {
 pub struct TestCase {
     text: String,
     inputs: KeySequence,
+    options: BufferOptions,
+}
+
+/// The buffer a test case runs in. With a file type, zi's buffer has that type and its syntax,
+/// and nvim's buffer has nvim-treesitter's `indentexpr` with zi's grammar and indent query, and
+/// `shiftwidth`, `tabstop` and `expandtab` set to match `indent` and `tab_width`. Without one,
+/// both get a plain buffer with their default settings.
+#[derive(Debug, Clone, Copy)]
+pub struct BufferOptions {
+    pub file_type: Option<zi::FileType>,
+    pub indent: IndentSettings,
+    pub tab_width: u8,
+}
+
+impl Default for BufferOptions {
+    fn default() -> Self {
+        let settings = zi::buffer::Settings::default();
+        let (indent, tab_width) = (*settings.indent.read(), *settings.tab_width.read());
+        Self { file_type: None, indent, tab_width }
+    }
+}
+
+impl BufferOptions {
+    fn parse_line(&mut self, line: &str) -> zi::Result<()> {
+        let (key, value) = line.split_once(':').context("expected `key: value`")?;
+        let words = value.split_whitespace().collect::<Vec<_>>();
+        match (key.trim(), &words[..]) {
+            ("filetype", &[name]) => self.file_type = Some(zi::FileType::from_name(name)),
+            ("indent", &["tabs"]) => self.indent = IndentSettings::Tabs,
+            ("indent", &["spaces", n]) => self.indent = IndentSettings::Spaces(n.parse()?),
+            _ => anyhow::bail!("unknown fixture option `{line}`"),
+        }
+        Ok(())
+    }
 }
 
 impl TestCase {
@@ -43,7 +79,13 @@ impl TestCase {
         Self {
             text: text.into(),
             inputs: inputs.try_into().expect("could not convert into KeySequence"),
+            options: BufferOptions::default(),
         }
+    }
+
+    pub fn with_options(mut self, options: BufferOptions) -> Self {
+        self.options = options;
+        self
     }
 }
 
@@ -63,7 +105,7 @@ impl Fixture {
     }
 
     pub async fn nvim_vs_zi_with(self, nvim: &Nvim, flags: CompareFlags) -> zi::Result<()> {
-        let (mut editor, _tasks) = zi::Editor::new(zi::DummyBackend, self.size);
+        let (mut editor, _tasks) = zi::Editor::new(zi_wasm::WasmBackend::default(), self.size);
 
         for case in &self.cases[..] {
             nvim.run(&mut editor, case, flags).await?;
@@ -89,10 +131,12 @@ impl Fixture {
         const SEP: &str = "----";
 
         let file = std::fs::read_to_string(path)?;
-        let mut sections = file.split(TEST_CASE_HEADER).peekable();
-        if let Some(first) = sections.peek() {
-            assert!(first.is_empty(), "missing initial test case header ====");
-            sections.next().unwrap();
+        let mut sections = file.split(TEST_CASE_HEADER);
+        let mut options = BufferOptions::default();
+        if let Some(preamble) = sections.next() {
+            for line in preamble.lines().filter(|line| !line.trim().is_empty()) {
+                options.parse_line(line).with_context(|| format!("in {}", path.display()))?;
+            }
         }
 
         for section in sections {
@@ -112,7 +156,7 @@ impl Fixture {
                 Some('\n'),
                 "there should always be a newline after the text section (we don't want this to be part of the test though but remaining newlines are significant)"
             );
-            cases.push(TestCase { text, inputs });
+            cases.push(TestCase { text, inputs, options });
 
             for line in lines {
                 assert!(
@@ -148,6 +192,7 @@ impl Nvim {
         // Only remove the final newline. The rest of the newlines are significant.
         let initial = &case.text;
         let inputs = &case.inputs;
+        self.set_buffer(editor, case.options).await?;
         let n = editor.buffer(zi::Active).text().len_bytes();
         editor.edit(zi::Active, &zi::Deltas::new([zi::Delta::new(0..n, initial)]))?;
         editor.set_cursor(zi::Active, (0, 0));
@@ -180,6 +225,42 @@ impl Nvim {
             })?;
         }
 
+        Ok(())
+    }
+
+    /// Give zi a buffer for `options` if it has a file type, and set up nvim's buffer to match.
+    async fn set_buffer(&self, editor: &mut zi::Editor, options: BufferOptions) -> zi::Result<()> {
+        let BufferOptions { file_type, indent, tab_width } = options;
+        let Some(file_type) = file_type else {
+            self.nvim.exec_lua("ZiSetBuffer(nil)", vec![]).await?;
+            return Ok(());
+        };
+
+        let settings = zi::buffer::Settings::default();
+        settings.indent.write(indent);
+        settings.tab_width.write(tab_width);
+        let buf = editor.create_buffer_with_file_type("test", "", settings, file_type)?;
+        ensure!(
+            editor.buffer(buf).syntax().is_some_and(|syntax| syntax.indents_query().is_some()),
+            "no grammar with an indent query for {file_type} (is ZI_GRAMMAR_DIR set?)"
+        );
+        editor.set_buffer(zi::Active, buf);
+
+        let (shiftwidth, expandtab) = match indent {
+            IndentSettings::Spaces(n) => (i64::from(n), true),
+            IndentSettings::Tabs => (i64::from(tab_width), false),
+        };
+        self.nvim
+            .exec_lua(
+                "ZiSetBuffer(...)",
+                vec![
+                    file_type.as_str().into(),
+                    shiftwidth.into(),
+                    i64::from(tab_width).into(),
+                    expandtab.into(),
+                ],
+            )
+            .await?;
         Ok(())
     }
 

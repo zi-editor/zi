@@ -1,0 +1,81 @@
+filetype: python
+
+==== o after a def
+def f():
+    pass
+----
+ox<ESC>
+
+==== o in a function body
+def f():
+    x = 1
+----
+jox<ESC>
+
+==== o after return dedents
+def f():
+    return 1
+----
+jox<ESC>
+
+==== o after an if
+def f(x):
+    if x:
+        pass
+----
+jox<ESC>
+
+==== o after an open paren
+x = foo(
+----
+ox<ESC>
+
+==== o after an aligned argument
+x = foo(a,
+        b)
+----
+ox<ESC>
+
+==== o in a list
+xs = [
+    1,
+]
+----
+jox<ESC>
+
+==== o after else
+if x:
+    pass
+else:
+    pass
+----
+2jox<ESC>
+
+==== O above else
+if x:
+    pass
+else:
+    pass
+----
+2jOx<ESC>
+
+==== o in a class
+class C:
+    def f(self):
+        pass
+----
+2jox<ESC>
+
+==== o after pass dedents
+def f():
+    if x:
+        pass
+----
+2jox<ESC>
+
+==== o after a dict entry
+d = {
+    "a": 1,
+}
+----
+jox<ESC>

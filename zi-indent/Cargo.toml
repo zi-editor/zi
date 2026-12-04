@@ -1,0 +1,15 @@
+[package]
+name = "zi-indent"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+tree-sitter = { workspace = true }
+zi-text = { workspace = true }
+
+[dev-dependencies]
+# Loads the Wasm grammars from the bundle.
+tree-sitter = { workspace = true, features = ["wasm"] }
+
+[lints]
+workspace = true
