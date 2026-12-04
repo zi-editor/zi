@@ -493,11 +493,20 @@ impl api::language::Host for HostState {
         filetype: String,
         extensions: Vec<String>,
         filenames: Vec<String>,
+        patterns: Vec<String>,
     ) -> wasmtime::Result<Result<(), api::language::FiletypeError>> {
         let res = self
             .client()
             .with(move |editor| {
-                editor.add_file_type(FileType::from_name(&filetype), &extensions, &filenames)
+                fn strs(strings: &[String]) -> Vec<&str> {
+                    strings.iter().map(String::as_str).collect()
+                }
+                editor.add_file_type(
+                    FileType::from_name(&filetype),
+                    &strs(&extensions),
+                    &strs(&filenames),
+                    &strs(&patterns),
+                )
             })
             .await;
         Ok(res.map_err(|err| match err {
@@ -506,6 +515,12 @@ impl api::language::Host for HostState {
             }
             FileTypeError::InvalidFilename(name) => {
                 api::language::FiletypeError::InvalidFilename(name.into())
+            }
+            FileTypeError::InvalidPattern { pattern, reason } => {
+                api::language::FiletypeError::InvalidPattern(api::language::InvalidPattern {
+                    pattern: pattern.into(),
+                    reason: reason.map(|err| err.kind().to_string()),
+                })
             }
         }))
     }

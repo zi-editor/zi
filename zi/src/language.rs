@@ -167,12 +167,45 @@ impl AsRef<Path> for FileType {
 pub struct FileTypes {
     extensions: HashMap<Box<str>, FileType>,
     filenames: HashMap<Box<str>, FileType>,
+    /// In the order they were added; the last match wins.
+    patterns: Vec<(Pattern, FileType)>,
+}
+
+#[derive(Debug, Clone)]
+struct Pattern {
+    source: Box<str>,
+    matcher: globset::GlobMatcher,
+    /// Match against the whole path rather than the file name, as the pattern contains a `/`.
+    whole_path: bool,
+}
+
+impl Pattern {
+    fn new(source: &str) -> Result<Self, FileTypeError> {
+        let invalid = |reason| FileTypeError::InvalidPattern { pattern: source.into(), reason };
+        if source.is_empty() {
+            return Err(invalid(None));
+        }
+        let glob = globset::GlobBuilder::new(source)
+            .literal_separator(true)
+            .build()
+            .map_err(|err| invalid(Some(err)))?;
+        Ok(Self {
+            source: source.into(),
+            matcher: glob.compile_matcher(),
+            whole_path: source.contains('/'),
+        })
+    }
+
+    fn is_match(&self, path: &Path, filename: &str) -> bool {
+        if self.whole_path { self.matcher.is_match(path) } else { self.matcher.is_match(filename) }
+    }
 }
 
 impl Default for FileTypes {
     /// The file types zi detects without any configuration.
     fn default() -> Self {
-        let mut fts = Self { extensions: HashMap::new(), filenames: HashMap::new() };
+        let mut fts =
+            Self { extensions: HashMap::new(), filenames: HashMap::new(), patterns: Vec::new() };
         fts.builtin("bash").extensions(&["bash", "sh"]).filenames(&[
             ".bash_profile",
             ".bashrc",
@@ -187,7 +220,8 @@ impl Default for FileTypes {
         fts.builtin("diff").extensions(&["diff", "patch"]);
         fts.builtin("dockerfile")
             .extensions(&["dockerfile", "containerfile"])
-            .filenames(&["Containerfile", "Dockerfile"]);
+            .filenames(&["Containerfile", "Dockerfile"])
+            .patterns(&["Containerfile.*", "Dockerfile.*"]);
         fts.builtin("elixir").extensions(&["ex", "exs"]);
         fts.builtin("fsharp").extensions(&["fs", "fsi", "fsx"]);
         fts.builtin("go").extensions(&["go"]);
@@ -238,16 +272,17 @@ struct Builtin<'a> {
 
 impl Builtin<'_> {
     fn extensions(self, extensions: &[&str]) -> Self {
-        self.file_types
-            .add(self.ft, extensions, &[] as &[&str])
-            .expect("invalid built-in extension");
+        self.file_types.add(self.ft, extensions, &[], &[]).expect("invalid built-in extension");
         self
     }
 
     fn filenames(self, filenames: &[&str]) -> Self {
-        self.file_types
-            .add(self.ft, &[] as &[&str], filenames)
-            .expect("invalid built-in file name");
+        self.file_types.add(self.ft, &[], filenames, &[]).expect("invalid built-in file name");
+        self
+    }
+
+    fn patterns(self, patterns: &[&str]) -> Self {
+        self.file_types.add(self.ft, &[], &[], patterns).expect("invalid built-in pattern");
         self
     }
 }
@@ -257,14 +292,17 @@ impl FileTypes {
         Builtin { file_types: self, ft: FileType::from_name(name) }
     }
 
-    /// The file type of `path`: by file name, then by extension, otherwise `text`.
+    /// The file type of `path`: by file name, then by pattern, then by extension, otherwise
+    /// `text`.
     pub fn detect(&self, path: &Path) -> FileType {
         if let Some(filename) = path.file_name().and_then(|name| name.to_str()) {
             if let Some(&ft) = self.filenames.get(filename) {
                 return ft;
             }
-            if filename.starts_with("Dockerfile.") || filename.starts_with("Containerfile.") {
-                return filetype!(dockerfile);
+            if let Some(&(_, ft)) =
+                self.patterns.iter().rev().find(|(pattern, _)| pattern.is_match(path, filename))
+            {
+                return ft;
             }
         }
 
@@ -275,20 +313,24 @@ impl FileTypes {
             .unwrap_or(filetype!(text))
     }
 
-    /// Detect files with any of `extensions` or `filenames` as `ft`. An extension may start with
-    /// a `.`: `.rs` and `rs` are the same. Replaces any earlier mapping of the same extension or
-    /// file name.
-    /// Adds nothing if any extension or file name is invalid.
+    /// Detect files with any of `extensions`, `filenames` or `patterns` as `ft`.
+    ///
+    /// An extension may start with a `.`: `.rs` and `rs` are the same. A pattern is a glob,
+    /// matched against the file name, or against the whole path if it contains a `/`, so
+    /// `Dockerfile.*` or `**/.github/workflows/*.yml`. `*` doesn't match a `/`; `**` does.
+    ///
+    /// Replaces any earlier mapping of the same extension, file name or pattern. Adds nothing if
+    /// any of them is invalid.
     pub fn add(
         &mut self,
         ft: FileType,
-        extensions: &[impl AsRef<str>],
-        filenames: &[impl AsRef<str>],
+        extensions: &[&str],
+        filenames: &[&str],
+        patterns: &[&str],
     ) -> Result<(), FileTypeError> {
         let extensions = extensions
             .iter()
-            .map(|ext| {
-                let ext = ext.as_ref();
+            .map(|&ext| {
                 let normalized = ext.strip_prefix('.').unwrap_or(ext);
                 if normalized.is_empty()
                     || normalized.contains('.')
@@ -299,14 +341,20 @@ impl FileTypes {
                 Ok(normalized)
             })
             .collect::<Result<Vec<_>, _>>()?;
-        if let Some(name) = filenames.iter().map(AsRef::as_ref).find(|name| {
-            matches!(*name, "" | "." | "..") || name.chars().any(std::path::is_separator)
+        if let Some(&name) = filenames.iter().find(|name| {
+            matches!(**name, "" | "." | "..") || name.chars().any(std::path::is_separator)
         }) {
             return Err(FileTypeError::InvalidFilename(name.into()));
         }
+        let patterns =
+            patterns.iter().map(|&pattern| Pattern::new(pattern)).collect::<Result<Vec<_>, _>>()?;
 
         self.extensions.extend(extensions.into_iter().map(|ext| (ext.into(), ft)));
-        self.filenames.extend(filenames.iter().map(|name| (name.as_ref().into(), ft)));
+        self.filenames.extend(filenames.iter().map(|&name| (name.into(), ft)));
+        for pattern in patterns {
+            self.patterns.retain(|(existing, _)| existing.source != pattern.source);
+            self.patterns.push((pattern, ft));
+        }
         Ok(())
     }
 }
@@ -318,6 +366,8 @@ pub enum FileTypeError {
     InvalidExtension(Box<str>),
     /// The file name is empty, `.`, `..`, or contains a path separator.
     InvalidFilename(Box<str>),
+    /// The pattern is empty (no `reason`) or not a valid glob.
+    InvalidPattern { pattern: Box<str>, reason: Option<globset::Error> },
 }
 
 impl fmt::Display for FileTypeError {
@@ -329,11 +379,23 @@ impl fmt::Display for FileTypeError {
             FileTypeError::InvalidFilename(name) => {
                 write!(f, "invalid file name `{name}`: give a file name, not a path")
             }
+            FileTypeError::InvalidPattern { pattern, reason: _ } => {
+                write!(f, "invalid pattern `{pattern}`")
+            }
         }
     }
 }
 
-impl std::error::Error for FileTypeError {}
+impl std::error::Error for FileTypeError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            FileTypeError::InvalidExtension(_) | FileTypeError::InvalidFilename(_) => None,
+            FileTypeError::InvalidPattern { reason, .. } => {
+                reason.as_ref().map(|err| err as &(dyn std::error::Error + 'static))
+            }
+        }
+    }
+}
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LanguageServiceId(Ustr);

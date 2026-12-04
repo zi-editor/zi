@@ -231,15 +231,17 @@ impl Editor {
         Ok(())
     }
 
-    /// Detect files with any of `extensions` or `filenames` as `ft`, replacing earlier mappings
-    /// of them, and switch open buffers whose file type that changes.
+    /// Detect files with any of `extensions`, `filenames` or `patterns` as `ft`, as
+    /// [`FileTypes::add`](crate::FileTypes::add), and switch open buffers whose file type that
+    /// changes.
     pub fn add_file_type(
         &mut self,
         ft: FileType,
-        extensions: &[impl AsRef<str>],
-        filenames: &[impl AsRef<str>],
+        extensions: &[&str],
+        filenames: &[&str],
+        patterns: &[&str],
     ) -> Result<(), FileTypeError> {
-        self.language_config.file_types.add(ft, extensions, filenames)?;
+        self.language_config.file_types.add(ft, extensions, filenames, patterns)?;
         let bufs = self.buffers().map(Buffer::id).collect::<Vec<_>>();
         for buf in bufs {
             if let Err(err) = self.redetect_file_type(buf) {

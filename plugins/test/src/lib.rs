@@ -210,14 +210,29 @@ fn test_languages() {
 
 fn test_filetypes() {
     assert_eq!(
-        language::add_filetype("zitest", &["zt", "d.zt"], &[]),
+        language::add_filetype("zitest", &["zt", "d.zt"], &[], &[]),
         Err(language::FiletypeError::InvalidExtension("d.zt".into()))
     );
     assert_eq!(
-        language::add_filetype("zitest", &["zt"], &["dir/Ztfile"]),
+        language::add_filetype("zitest", &["zt"], &["dir/Ztfile"], &[]),
         Err(language::FiletypeError::InvalidFilename("dir/Ztfile".into()))
     );
-    language::add_filetype("zitest", &["zt", ".zu"], &["Ztfile"]).unwrap();
+    assert_eq!(
+        language::add_filetype("zitest", &["zt"], &[], &[""]),
+        Err(language::FiletypeError::InvalidPattern(language::InvalidPattern {
+            pattern: String::new(),
+            reason: None,
+        }))
+    );
+    let Err(language::FiletypeError::InvalidPattern(language::InvalidPattern {
+        pattern,
+        reason: Some(_),
+    })) = language::add_filetype("zitest", &["zt"], &[], &["zt["])
+    else {
+        panic!("an unclosed `[` should be rejected with a reason");
+    };
+    assert_eq!(pattern, "zt[");
+    language::add_filetype("zitest", &["zt", ".zu"], &["Ztfile"], &["Ztfile.*"]).unwrap();
 }
 
 fn open_scratch() {

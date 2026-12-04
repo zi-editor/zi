@@ -10,6 +10,7 @@ workspace = true
 anyhow = { workspace = true }
 bitflags = { workspace = true }
 futures-core = { workspace = true }
+globset = { workspace = true }
 parking_lot = { workspace = true }
 regex-cursor = { workspace = true }
 rel = { workspace = true }

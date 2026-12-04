@@ -82,7 +82,7 @@ async fn test_open_buffer_switches_to_added_file_type() -> zi::Result<()> {
         assert_eq!(editor[buf].file_type(), zi::filetype!(text));
         assert!(editor[buf].syntax().is_none());
 
-        editor.add_file_type(zi::filetype!(rust), &["zirs"], &[] as &[&str]).unwrap();
+        editor.add_file_type(zi::filetype!(rust), &["zirs"], &[], &[]).unwrap();
         assert_eq!(editor[buf].file_type(), zi::filetype!(rust));
         let syntax = editor[buf].syntax().expect("the buffer should have rust's syntax");
         assert_eq!(syntax.file_type(), zi::filetype!(rust));

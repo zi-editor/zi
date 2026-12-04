@@ -454,7 +454,7 @@ async fn lsp_starts_for_buffer_whose_file_type_is_added() -> zi::Result<()> {
     assert_eq!(cx.with(move |editor| editor[buf].file_type()).await, zi::filetype!(text));
 
     let initialized = cx.with(move |editor| editor.language_service_initialized(service_id)).await;
-    cx.with(move |editor| editor.add_file_type(ft, &["zt"], &[] as &[&str])).await.unwrap();
+    cx.with(move |editor| editor.add_file_type(ft, &["zt"], &[], &[])).await.unwrap();
     initialized.await;
 
     let (uri, language_id) = opened_rx.recv().await.unwrap();
