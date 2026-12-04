@@ -40,6 +40,7 @@ async fn compiled_components_are_cached() -> anyhow::Result<()> {
         Ok(())
     })
     .await?;
+    drop(component);
 
     std::fs::write(cwasm, b"not a compiled component")?;
     let (_, lookup) = load_component(engine(), &wasm_path)?;
