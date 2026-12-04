@@ -317,3 +317,62 @@ async fn lsp_shutdown_finishes_when_a_server_does_not_reply() -> zi::Result<()> 
     tokio::time::timeout(Duration::from_secs(3), editor).await???;
     Ok(())
 }
+
+fn fake_server(opened: Arc<Mutex<Vec<Url>>>) -> impl zi::LanguageServiceConfig + Send {
+    FakeLanguageServer::builder()
+        .request::<request::Initialize, _>(|(), _| async {
+            Ok(lsp_types::InitializeResult::default())
+        })
+        .notification::<notification::Initialized>(|_st, _params| Ok(()))
+        .notification::<notification::DidOpenTextDocument>(move |_st, params| {
+            opened.lock().unwrap().push(params.text_document.uri);
+            Ok(())
+        })
+        .finish(())
+}
+
+#[tokio::test]
+async fn lsp_language_added_after_open_starts_services() -> zi::Result<()> {
+    let cx = new("").await;
+    let service_id = LanguageServiceId::from("startup-added-later");
+    let opened = Arc::new(Mutex::new(Vec::<Url>::new()));
+
+    let path = cx.tempfile("a")?;
+    cx.open(&path, zi::OpenFlags::SPAWN_LANGUAGE_SERVICES).await?;
+
+    let mut initialized = on_initialized(service_id);
+    let server = fake_server(Arc::clone(&opened));
+    cx.with(move |editor| {
+        editor.language_config_mut().add_language_service(service_id, server);
+        editor.add_language(zi::filetype!(text), LanguageConfig::new([service_id]))
+    })
+    .await?;
+    initialized.recv().await.unwrap();
+
+    assert_eq!(*opened.lock().unwrap(), [Url::from_file_path(&path).unwrap()]);
+
+    cx.cleanup().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn lsp_language_added_after_open_without_services_does_not_start() -> zi::Result<()> {
+    let cx = new("").await;
+    let service_id = LanguageServiceId::from("startup-added-later-unwanted");
+
+    let path = cx.tempfile("a")?;
+    cx.open(&path, zi::OpenFlags::empty()).await?;
+
+    let server = fake_server(Default::default());
+    let state = cx
+        .with(move |editor| {
+            editor.language_config_mut().add_language_service(service_id, server);
+            editor.add_language(zi::filetype!(text), LanguageConfig::new([service_id]))?;
+            Ok::<_, zi::Error>(editor.language_service_info(service_id).state)
+        })
+        .await?;
+    assert!(matches!(state, zi::LanguageServiceState::NotStarted), "{state:?}");
+
+    cx.cleanup().await;
+    Ok(())
+}

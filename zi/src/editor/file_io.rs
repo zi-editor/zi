@@ -221,6 +221,7 @@ impl Editor {
             self.set_buffer(Active, buf);
         }
         if flags.contains(OpenFlags::SPAWN_LANGUAGE_SERVICES) {
+            self.file_types_wanting_language_services.insert(ft);
             self.spawn_language_services_for_ft(ft)?;
         }
         self.dispatch(event::DidOpenBuffer { buf });

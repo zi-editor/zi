@@ -40,9 +40,7 @@ async fn main() -> anyhow::Result<ExitCode> {
     let (mut editor, tasks) =
         zi::Editor::new(zi_wasm::WasmBackend::default(), (size.width, size.height));
 
-    let plugins = zi_wasm::PluginManager::default();
-    let plugins_initialized = plugins.initialized();
-    assert!(editor.register_plugin_manager(plugins).is_none());
+    assert!(editor.register_plugin_manager(zi_wasm::PluginManager::default()).is_none());
 
     let init_path = zi::dirs::config().join("init.zi");
     if init_path.exists() {
@@ -67,13 +65,9 @@ async fn main() -> anyhow::Result<ExitCode> {
     }
     let client = editor.client();
     let start_view = editor.view(zi::Active).id();
-    tokio::spawn(async move {
-        plugins_initialized.await;
-        match opts.path {
-            Some(path) => open(client, start_view, path, flags).await,
-            None => Ok(()),
-        }
-    });
+    if let Some(path) = opts.path {
+        tokio::spawn(open(client, start_view, path, flags));
+    }
 
     tokio::task::yield_now().await;
 

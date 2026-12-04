@@ -14,7 +14,9 @@ fn dirs() -> &'static Dirs {
         let data = xdg_dir("XDG_DATA_HOME", Path::new(".local/share")).join("zi");
 
         let grammar_dir = match std::env::var_os("ZI_GRAMMAR_DIR") {
-            Some(dir) if !dir.is_empty() => PathBuf::from(dir),
+            Some(dir) if !dir.is_empty() => {
+                std::path::absolute(dir).expect("couldn't resolve grammar directory")
+            }
             _ => data.join("grammars"),
         };
         let config_dir = xdg_dir("XDG_CONFIG_HOME", Path::new(".config")).join("zi");
@@ -31,6 +33,7 @@ fn dirs() -> &'static Dirs {
             .iter()
             .flat_map(std::env::split_paths)
             .filter(|path| !path.as_os_str().is_empty())
+            .map(|path| std::path::absolute(path).expect("couldn't resolve plugin directory"))
             .collect();
         if plugin_dirs.is_empty() {
             let plugin_dir = std::env::var_os("ZI_PLUGIN_DIR")
