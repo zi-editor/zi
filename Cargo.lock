@@ -5749,6 +5749,7 @@ dependencies = [
  "expect-test",
  "futures-core",
  "futures-util",
+ "globset",
  "grep",
  "ignore",
  "itertools 0.15.0",

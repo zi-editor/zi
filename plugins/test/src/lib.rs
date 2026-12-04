@@ -56,6 +56,7 @@ impl lifecycle::Guest for Component {
         test_view_scroll_align_focus();
         test_mode();
         test_languages();
+        test_filetypes();
         test_create_buffer();
 
         InitializeResult {
@@ -205,6 +206,33 @@ fn test_languages() {
     assert_eq!(service.get_root(), None);
     assert_eq!(service.get_position_encoding(), None);
     assert_eq!(service.get_capabilities(), None);
+}
+
+fn test_filetypes() {
+    assert_eq!(
+        language::add_filetype("zitest", &["zt", "d.zt"], &[], &[]),
+        Err(language::FiletypeError::InvalidExtension("d.zt".into()))
+    );
+    assert_eq!(
+        language::add_filetype("zitest", &["zt"], &["dir/Ztfile"], &[]),
+        Err(language::FiletypeError::InvalidFilename("dir/Ztfile".into()))
+    );
+    assert_eq!(
+        language::add_filetype("zitest", &["zt"], &[], &[""]),
+        Err(language::FiletypeError::InvalidPattern(language::InvalidPattern {
+            pattern: String::new(),
+            reason: None,
+        }))
+    );
+    let Err(language::FiletypeError::InvalidPattern(language::InvalidPattern {
+        pattern,
+        reason: Some(_),
+    })) = language::add_filetype("zitest", &["zt"], &[], &["zt["])
+    else {
+        panic!("an unclosed `[` should be rejected with a reason");
+    };
+    assert_eq!(pattern, "zt[");
+    language::add_filetype("zitest", &["zt", ".zu"], &["Ztfile"], &["Ztfile.*"]).unwrap();
 }
 
 fn open_scratch() {

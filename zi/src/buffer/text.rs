@@ -83,6 +83,25 @@ impl<X: Text + Clone + Send + 'static> BufferInternal for TextBuffer<X> {
         self.flags.remove(BufferFlags::DIRTY);
     }
 
+    fn set_file_type(
+        &mut self,
+        _: Internal,
+        ft: FileType,
+        mut syntax: Option<Box<dyn Syntax>>,
+        theme: &Theme,
+    ) {
+        if let Some(syntax) = &mut syntax {
+            assert_eq!(syntax.file_type(), ft);
+            syntax.set(&self.text);
+        }
+        self.highlight_map = HighlightMap::new(
+            syntax.as_ref().map_or(&[][..], |syntax| syntax.capture_names()),
+            theme,
+        );
+        self.syntax = syntax;
+        self.language_id = ft;
+    }
+
     #[inline]
     fn url(&self) -> &Url {
         &self.url

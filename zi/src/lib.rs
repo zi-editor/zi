@@ -49,7 +49,7 @@ pub use self::editor::{
     RegisterKind, SaveFlags, Tasks, db,
 };
 pub(crate) use self::jump::JumpList;
-pub use self::language::{FileType, LanguageConfig, LanguageServiceId};
+pub use self::language::{FileType, FileTypeError, FileTypes, LanguageConfig, LanguageServiceId};
 pub use self::language_service::{
     ErrorChain, LanguageClient, LanguageService, LanguageServiceConfig, LanguageServiceInfo,
     LanguageServiceState, ServiceCapabilities, ServiceDetails, StartError, lstypes,

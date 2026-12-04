@@ -2,7 +2,9 @@ use std::collections::BTreeSet;
 
 use wasmtime::component::Resource;
 use zi::command;
-use zi::{Active, Editor, FileType, LanguageConfig, LanguageServiceId, Point, SaveFlags};
+use zi::{
+    Active, Editor, FileType, FileTypeError, LanguageConfig, LanguageServiceId, Point, SaveFlags,
+};
 use zi_lsp::{EditorExt as _, LanguageServerConfig};
 
 use super::state::HostState;
@@ -484,5 +486,42 @@ impl api::language::Host for HostState {
                 Ok(())
             })
             .await)
+    }
+
+    async fn add_filetype(
+        &mut self,
+        filetype: String,
+        extensions: Vec<String>,
+        filenames: Vec<String>,
+        patterns: Vec<String>,
+    ) -> wasmtime::Result<Result<(), api::language::FiletypeError>> {
+        let res = self
+            .client()
+            .with(move |editor| {
+                fn strs(strings: &[String]) -> Vec<&str> {
+                    strings.iter().map(String::as_str).collect()
+                }
+                editor.add_file_type(
+                    FileType::from_name(&filetype),
+                    &strs(&extensions),
+                    &strs(&filenames),
+                    &strs(&patterns),
+                )
+            })
+            .await;
+        Ok(res.map_err(|err| match err {
+            FileTypeError::InvalidExtension(ext) => {
+                api::language::FiletypeError::InvalidExtension(ext.into())
+            }
+            FileTypeError::InvalidFilename(name) => {
+                api::language::FiletypeError::InvalidFilename(name.into())
+            }
+            FileTypeError::InvalidPattern { pattern, reason } => {
+                api::language::FiletypeError::InvalidPattern(api::language::InvalidPattern {
+                    pattern: pattern.into(),
+                    reason: reason.map(|err| err.kind().to_string()),
+                })
+            }
+        }))
     }
 }

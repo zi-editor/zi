@@ -1,5 +1,7 @@
 //! The API test plugin in `plugins/test`. It asserts on the API itself as it runs.
 
+use std::path::Path;
+
 use zi::{FileType, LanguageServiceId};
 
 use super::util::*;
@@ -38,6 +40,17 @@ async fn smoke() -> anyhow::Result<()> {
             })
             .await;
         assert_eq!(rust, [LanguageServiceId::new("test-ls")]);
+
+        let detected = client
+            .with(|editor| {
+                let file_types = editor.language_config().file_types();
+                ["a.zt", "a.zu", "Ztfile", "Ztfile.dev", "b.rs", "c.ztx"]
+                    .map(|path| file_types.detect(Path::new(path)))
+            })
+            .await;
+        let zitest = FileType::from_name("zitest");
+        let rust = zi::filetype!(rust);
+        assert_eq!(detected, [zitest, zitest, zitest, zitest, rust, zi::filetype!(text)]);
 
         let (readonly, buf_hidden) = client
             .with(|editor| {

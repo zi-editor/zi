@@ -46,6 +46,7 @@ fn bundled_grammars_load() -> anyhow::Result<()> {
     use zi::Backend as _;
 
     let mut backend = zi_wasm::WasmBackend::default();
+    let file_types = zi::FileTypes::default();
     let mut failures = Vec::new();
     for (filename, expected) in [
         (".bashrc", "bash"),
@@ -86,7 +87,7 @@ fn bundled_grammars_load() -> anyhow::Result<()> {
         ("config.xml", "xml"),
         ("main.zig", "zig"),
     ] {
-        let file_type = zi::FileType::detect(Path::new(filename));
+        let file_type = file_types.detect(Path::new(filename));
         if file_type.as_str() != expected {
             failures.push(format!("{filename}: detected {file_type}, expected {expected}"));
             continue;

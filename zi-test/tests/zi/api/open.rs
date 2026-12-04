@@ -69,3 +69,27 @@ async fn test_open_focus() -> zi::Result<()> {
     cx.cleanup().await;
     Ok(())
 }
+
+#[tokio::test]
+async fn test_open_buffer_switches_to_added_file_type() -> zi::Result<()> {
+    let cx = new("").with_syntax().await;
+    let dir = cx.tempdir()?;
+    let path = dir.join("main.zirs");
+    std::fs::write(&path, "fn main() {}\n")?;
+    let buf = cx.open(&path, zi::OpenFlags::empty()).await?;
+
+    cx.with(move |editor| {
+        assert_eq!(editor[buf].file_type(), zi::filetype!(text));
+        assert!(editor[buf].syntax().is_none());
+
+        editor.add_file_type(zi::filetype!(rust), &["zirs"], &[], &[]).unwrap();
+        assert_eq!(editor[buf].file_type(), zi::filetype!(rust));
+        let syntax = editor[buf].syntax().expect("the buffer should have rust's syntax");
+        assert_eq!(syntax.file_type(), zi::filetype!(rust));
+        assert!(syntax.tree().is_some_and(|tree| !tree.root_node().has_error()));
+    })
+    .await;
+
+    cx.cleanup().await;
+    Ok(())
+}

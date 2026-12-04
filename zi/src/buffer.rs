@@ -242,6 +242,15 @@ impl Buffer {
         self.inner.flushed(Internal(()));
     }
 
+    pub(crate) fn set_file_type(
+        &mut self,
+        ft: FileType,
+        syntax: Option<Box<dyn Syntax>>,
+        theme: &Theme,
+    ) {
+        self.inner.set_file_type(Internal(()), ft, syntax, theme);
+    }
+
     pub(crate) fn on_wipe(&mut self) {
         self.inner.on_wipe(Internal(()));
     }
@@ -418,6 +427,18 @@ pub(crate) trait BufferInternal: Send + Sync {
     #[doc(hidden)]
     fn flushed(&mut self, _: Internal);
 
+    /// Switch the buffer to file type `ft`, highlighted with `syntax`, which is for `ft`.
+    /// Buffers whose file type is fixed, such as pickers, ignore it.
+    #[doc(hidden)]
+    fn set_file_type(
+        &mut self,
+        _: Internal,
+        _ft: FileType,
+        _syntax: Option<Box<dyn Syntax>>,
+        _theme: &Theme,
+    ) {
+    }
+
     #[doc(hidden)]
     fn syntax(&self) -> Option<&dyn Syntax> {
         None
@@ -533,6 +554,17 @@ impl BufferInternal for Box<dyn BufferInternal> {
     #[inline]
     fn flushed(&mut self, internal: Internal) {
         self.as_mut().flushed(internal);
+    }
+
+    #[inline]
+    fn set_file_type(
+        &mut self,
+        internal: Internal,
+        ft: FileType,
+        syntax: Option<Box<dyn Syntax>>,
+        theme: &Theme,
+    ) {
+        self.as_mut().set_file_type(internal, ft, syntax, theme);
     }
 
     #[inline]

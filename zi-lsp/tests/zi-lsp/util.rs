@@ -74,19 +74,6 @@ pub(crate) use lsp_change_event;
 pub(crate) use lsp_pos;
 pub(crate) use lsp_range;
 
-pub(crate) fn on_initialized(
-    service_id: zi::LanguageServiceId,
-) -> tokio::sync::mpsc::UnboundedReceiver<()> {
-    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
-    zi::event::subscribe_with::<zi::event::DidInitializeLanguageService>(move |_editor, event| {
-        if event.service_id == service_id {
-            let _ = tx.send(());
-        }
-        zi::event::HandlerResult::Continue
-    });
-    rx
-}
-
 /// Configure gopls with `args` for Go, open the test module's `main.go` and wait for gopls to initialize.
 pub(crate) async fn start_gopls(cx: &TestContext, args: &[&str]) -> zi::Result<zi::BufferId> {
     let service_id = zi::LanguageServiceId::from("gopls");
@@ -99,14 +86,14 @@ pub(crate) async fn start_gopls(cx: &TestContext, args: &[&str]) -> zi::Result<z
     })
     .await;
 
-    let mut initialized = on_initialized(service_id);
+    let initialized = cx.with(move |editor| editor.language_service_initialized(service_id)).await;
     let buf = cx
         .with(move |editor| {
             editor.open("tests/zi-lsp/testdirs/lsp-test/main.go", zi::OpenFlags::LANGUAGE_SERVICES)
         })
         .await?
         .await?;
-    if tokio::time::timeout(std::time::Duration::from_secs(40), initialized.recv()).await.is_err() {
+    if tokio::time::timeout(std::time::Duration::from_secs(40), initialized).await.is_err() {
         let err = cx.with(|editor| editor.get_error().map(str::to_owned)).await;
         panic!("gopls did not initialize: {err:?}");
     }

@@ -136,6 +136,37 @@ interface lsp {
 
 interface language {
     add: func(filetype: string, language-servers: list<string>) -> result<_, string>;
+
+    /// Why `add-filetype` rejected a mapping.
+    variant filetype-error {
+        /// Without its leading `.`, the extension is empty or contains a `.` or a path separator.
+        invalid-extension(string),
+        /// The file name is empty, `.`, `..`, or contains a path separator.
+        invalid-filename(string),
+        invalid-pattern(invalid-pattern),
+    }
+
+    record invalid-pattern {
+        pattern: string,
+        /// Why it isn't a valid glob, or `none` if it is empty.
+        reason: option<string>,
+    }
+
+    /// Detect files with any of these extensions, file names or patterns as `filetype`.
+    /// An extension may start with a `.`: `.rs` and `rs` are the same. A pattern is a glob,
+    /// such as `Dockerfile.*`, matched against the file name, or against the whole path if it
+    /// contains a `/`. `*` doesn't match a `/`; `**` does, so start a path pattern with `**` to
+    /// match in any directory.
+    /// A file name match wins, then the last pattern added that matches, then the extension.
+    /// Replaces earlier mappings of the same extension, file name or pattern, built-in ones
+    /// included. Open buffers whose file type this changes switch to the new one.
+    /// Adds nothing if any extension, file name or pattern is invalid.
+    add-filetype: func(
+        filetype: string,
+        extensions: list<string>,
+        filenames: list<string>,
+        patterns: list<string>,
+    ) -> result<_, filetype-error>;
 }
 
 interface options {
