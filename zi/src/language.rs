@@ -275,8 +275,9 @@ impl FileTypes {
             .unwrap_or(filetype!(text))
     }
 
-    /// Detect files with any of `extensions` (without the `.`) or `filenames` as `ft`.
-    /// Replaces any earlier mapping of the same extension or file name.
+    /// Detect files with any of `extensions` or `filenames` as `ft`. An extension may start with
+    /// a `.`: `.rs` and `rs` are the same. Replaces any earlier mapping of the same extension or
+    /// file name.
     /// Adds nothing if any extension or file name is invalid.
     pub fn add(
         &mut self,
@@ -284,18 +285,27 @@ impl FileTypes {
         extensions: &[impl AsRef<str>],
         filenames: &[impl AsRef<str>],
     ) -> Result<(), FileTypeError> {
-        if let Some(ext) = extensions.iter().map(AsRef::as_ref).find(|ext| {
-            ext.is_empty() || ext.contains('.') || ext.chars().any(std::path::is_separator)
-        }) {
-            return Err(FileTypeError::InvalidExtension(ext.into()));
-        }
+        let extensions = extensions
+            .iter()
+            .map(|ext| {
+                let ext = ext.as_ref();
+                let normalized = ext.strip_prefix('.').unwrap_or(ext);
+                if normalized.is_empty()
+                    || normalized.contains('.')
+                    || normalized.chars().any(std::path::is_separator)
+                {
+                    return Err(FileTypeError::InvalidExtension(ext.into()));
+                }
+                Ok(normalized)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         if let Some(name) = filenames.iter().map(AsRef::as_ref).find(|name| {
             matches!(*name, "" | "." | "..") || name.chars().any(std::path::is_separator)
         }) {
             return Err(FileTypeError::InvalidFilename(name.into()));
         }
 
-        self.extensions.extend(extensions.iter().map(|ext| (ext.as_ref().into(), ft)));
+        self.extensions.extend(extensions.into_iter().map(|ext| (ext.into(), ft)));
         self.filenames.extend(filenames.iter().map(|name| (name.as_ref().into(), ft)));
         Ok(())
     }
@@ -304,7 +314,7 @@ impl FileTypes {
 /// Why [`FileTypes::add`] rejected a mapping.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FileTypeError {
-    /// The extension is empty or contains a `.` or a path separator.
+    /// Without its leading `.`, the extension is empty or contains a `.` or a path separator.
     InvalidExtension(Box<str>),
     /// The file name is empty, `.`, `..`, or contains a path separator.
     InvalidFilename(Box<str>),
@@ -314,7 +324,7 @@ impl fmt::Display for FileTypeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             FileTypeError::InvalidExtension(ext) => {
-                write!(f, "invalid extension `{ext}`: give it without the `.` or a path")
+                write!(f, "invalid extension `{ext}`: give one extension, such as `rs`, not a path")
             }
             FileTypeError::InvalidFilename(name) => {
                 write!(f, "invalid file name `{name}`: give a file name, not a path")

@@ -13,7 +13,7 @@ pub use zi_event::{Event, EventHandler, HandlerResult};
 pub use self::events::*;
 pub(crate) use self::handler::{AsyncEventHandler, async_handler};
 use self::handler::{ErasedAsyncEventHandler, ErasedEventHandler};
-use crate::{Client, Editor, Result};
+use crate::{Client, Editor, LanguageServiceId, Result};
 
 type SubscriptionId = u64;
 
@@ -53,6 +53,24 @@ pub async fn dispatch_async(client: &Client, event: impl AsyncEvent) -> Result<(
 
 pub fn subscribe<E: Event>(handler: impl EventHandler<Editor, Event = E>) {
     registry().subscribe(handler);
+}
+
+/// Resolves when `service_id` next initializes. Create it before whatever starts the service.
+pub fn language_service_initialized(
+    service_id: LanguageServiceId,
+) -> impl Future<Output = ()> + Send + 'static {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let tx = parking_lot::Mutex::new(Some(tx));
+    subscribe_with::<DidInitializeLanguageService>(move |_editor, event| {
+        if event.service_id != service_id {
+            return HandlerResult::Continue;
+        }
+        if let Some(tx) = tx.lock().take() {
+            let _ = tx.send(());
+        }
+        HandlerResult::Unsubscribe
+    });
+    async move { rx.await.expect("the handler is only removed after it sends") }
 }
 
 pub fn subscribe_with<E: Event>(

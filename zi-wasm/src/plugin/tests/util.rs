@@ -1,10 +1,8 @@
-use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use tokio::task::LocalSet;
 use wasmtime::component::Component;
-use zi::{Editor, LanguageServiceId};
+use zi::Editor;
 
 use super::super::runtime::{Store, engine, linker, new_store};
 use super::super::state::HostState;
@@ -107,23 +105,4 @@ pub(super) fn manifest_dir() -> &'static Path {
 /// A Go file in the zi-lsp test module, for starting gopls.
 pub(super) fn go_test_file() -> PathBuf {
     manifest_dir().join("../zi-lsp/tests/zi-lsp/testdirs/lsp-test/main.go")
-}
-
-/// Resolve once `service_id` has initialized, or fail after 40 seconds.
-pub(super) fn on_initialized(
-    service_id: LanguageServiceId,
-) -> impl Future<Output = anyhow::Result<()>> {
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-    zi::event::subscribe_with::<zi::event::DidInitializeLanguageService>(move |_editor, event| {
-        if event.service_id == service_id {
-            let _ = tx.send(());
-        }
-        zi::event::HandlerResult::Continue
-    });
-    async move {
-        tokio::time::timeout(Duration::from_secs(40), rx.recv())
-            .await
-            .map_err(|_| anyhow::anyhow!("`{service_id}` did not initialize"))?;
-        Ok(())
-    }
 }

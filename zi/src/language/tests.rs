@@ -39,12 +39,23 @@ fn add_overrides_and_extends() {
 }
 
 #[test]
+fn add_strips_leading_dot() {
+    let mut file_types = FileTypes::default();
+    let ft = FileType::from_name("zitest");
+    file_types.add(ft, &[".zt", "zu"], &[] as &[&str]).unwrap();
+    assert_eq!(detect(&file_types, "a.zt"), ft);
+    assert_eq!(detect(&file_types, "a.zu"), ft);
+}
+
+#[test]
 fn add_rejects_invalid_and_adds_nothing() {
     let mut file_types = FileTypes::default();
     let ft = FileType::from_name("zitest");
     for (extensions, filenames, err) in [
-        (&["zt", ".zt"][..], &[][..], FileTypeError::InvalidExtension(".zt".into())),
+        (&["zt", "d.zt"][..], &[][..], FileTypeError::InvalidExtension("d.zt".into())),
+        (&["zt", ".d.zt"], &[], FileTypeError::InvalidExtension(".d.zt".into())),
         (&["zt", ""], &[], FileTypeError::InvalidExtension("".into())),
+        (&["zt", "."], &[], FileTypeError::InvalidExtension(".".into())),
         (&["zt", "a/b"], &[], FileTypeError::InvalidExtension("a/b".into())),
         (&["zt"], &["dir/Ztfile"], FileTypeError::InvalidFilename("dir/Ztfile".into())),
         (&["zt"], &[".."], FileTypeError::InvalidFilename("..".into())),

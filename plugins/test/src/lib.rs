@@ -210,14 +210,14 @@ fn test_languages() {
 
 fn test_filetypes() {
     assert_eq!(
-        language::add_filetype("zitest", &["zt", ".zt"], &[]),
-        Err(language::FiletypeError::InvalidExtension(".zt".into()))
+        language::add_filetype("zitest", &["zt", "d.zt"], &[]),
+        Err(language::FiletypeError::InvalidExtension("d.zt".into()))
     );
     assert_eq!(
         language::add_filetype("zitest", &["zt"], &["dir/Ztfile"]),
         Err(language::FiletypeError::InvalidFilename("dir/Ztfile".into()))
     );
-    language::add_filetype("zitest", &["zt"], &["Ztfile"]).unwrap();
+    language::add_filetype("zitest", &["zt", ".zu"], &["Ztfile"]).unwrap();
 }
 
 fn open_scratch() {

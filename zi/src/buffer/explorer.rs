@@ -90,10 +90,6 @@ impl<T: Entry, F: Send + Sync> BufferInternal for ExplorerBuffer<T, F> {
         unreachable!("explorer buffer does not have a backing file")
     }
 
-    fn set_file_type(&mut self, _: Internal, _: FileType, _: Option<Box<dyn Syntax>>, _: &Theme) {
-        unreachable!("explorer buffer does not have a backing file")
-    }
-
     fn path(&self) -> Option<PathBuf> {
         Some(self.path.clone())
     }

@@ -44,11 +44,13 @@ async fn smoke() -> anyhow::Result<()> {
         let detected = client
             .with(|editor| {
                 let file_types = editor.language_config().file_types();
-                ["a.zt", "Ztfile", "b.rs", "c.ztx"].map(|path| file_types.detect(Path::new(path)))
+                ["a.zt", "a.zu", "Ztfile", "b.rs", "c.ztx"]
+                    .map(|path| file_types.detect(Path::new(path)))
             })
             .await;
         let zitest = FileType::from_name("zitest");
-        assert_eq!(detected, [zitest, zitest, zi::filetype!(rust), zi::filetype!(text)]);
+        let rust = zi::filetype!(rust);
+        assert_eq!(detected, [zitest, zitest, zitest, rust, zi::filetype!(text)]);
 
         let (readonly, buf_hidden) = client
             .with(|editor| {

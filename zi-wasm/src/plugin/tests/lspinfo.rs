@@ -1,5 +1,7 @@
 //! The `:lsp` report in `plugins/lspinfo`.
 
+use std::time::Duration;
+
 use expect_test::expect;
 use zi::LanguageConfig;
 use zi_lsp::LanguageServerConfig;
@@ -79,9 +81,11 @@ async fn report_running_and_failed_services() -> anyhow::Result<()> {
         let plugin = load_bundled(&mut store, "lspinfo").await?;
         plugin.zi_api_lifecycle().call_initialize(&mut store).await?;
 
-        let initialized = on_initialized("gopls".into());
+        let initialized = zi::event::language_service_initialized("gopls".into());
         open(&client, go_test_file(), zi::OpenFlags::LANGUAGE_SERVICES).await?;
-        initialized.await?;
+        tokio::time::timeout(Duration::from_secs(40), initialized)
+            .await
+            .map_err(|_| anyhow::anyhow!("`gopls` did not initialize"))?;
 
         let flags = zi::OpenFlags::LANGUAGE_SERVICES | zi::OpenFlags::READONLY;
         let res = open(&client, manifest_dir().join("Cargo.toml"), flags).await;
