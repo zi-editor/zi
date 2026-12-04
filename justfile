@@ -6,12 +6,16 @@ build-plugins:
     nix build --out-link {{plugin-output}} .#plugins
 
 install-plugins: build-plugins
-    plugin_dir="${ZI_PLUGIN_DIR:-runtime/plugins}" && \
-    mkdir -p "$plugin_dir" && \
-    for plugin in plugin_example plugin_lspinfo; do \
-        install -m 0644 "{{plugin-output}}/$plugin.wasm" "$plugin_dir/$plugin.wasm" || exit 1; \
-    done && \
-    if [ "$plugin_dir" = runtime/plugins ]; then rm -f "$plugin_dir/plugin_test.wasm"; fi
+    @set -eu; \
+    plugin_dir="${ZI_PLUGIN_DIR:-}"; \
+    if [ -z "$plugin_dir" ]; then \
+        case "${XDG_DATA_HOME:-}" in \
+            /*) plugin_dir="$XDG_DATA_HOME/zi/plugins" ;; \
+            *) plugin_dir="$HOME/.local/share/zi/plugins" ;; \
+        esac; \
+    fi; \
+    mkdir -p "$plugin_dir"; \
+    install -m 0644 "{{plugin-output}}/plugin_lspinfo.wasm" "$plugin_dir/plugin_lspinfo.wasm"
 
 build-grammars:
     mkdir -p target
@@ -55,8 +59,7 @@ coverage +FLAGS="--workspace --exclude plugin-*":
     cargo llvm-cov nextest {{FLAGS}}
 
 run *FLAGS:
-    @if [ -d runtime/plugins ]; then export ZI_PLUGIN_DIR="${ZI_PLUGIN_DIR:-$PWD/runtime/plugins}"; fi; \
-    RUST_BACKTRACE=1 cargo run -p zi-term -- {{FLAGS}}
+    @RUST_BACKTRACE=1 cargo run -p zi-term -- {{FLAGS}}
 
 # Trying to build plugins with a standard cargo build results in linker issues hence the exclude
 build *FLAGS: build-plugins
