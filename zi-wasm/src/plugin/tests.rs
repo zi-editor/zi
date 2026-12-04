@@ -1,3 +1,4 @@
+mod cache;
 mod fixtures;
 mod lspinfo;
 mod test_plugin;

@@ -20,6 +20,8 @@ wasmtime = { version = "48", features = ["component-model", "component-model-asy
 streaming-iterator = { workspace = true }
 tokio = { workspace = true, features = ["sync", "io-std", "time"] }
 tokio-stream = { workspace = true, features = ["fs"] }
+sha2 = { workspace = true }
+tempfile = { workspace = true }
 
 [lints]
 workspace = true
@@ -29,4 +31,3 @@ zi-plugin = { workspace = true }
 mutants = { workspace = true }
 wit-component = "0.263"
 expect-test = { workspace = true }
-tempfile = { workspace = true }

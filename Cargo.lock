@@ -5939,6 +5939,7 @@ dependencies = [
  "futures-util",
  "mutants",
  "parking_lot 0.13.0",
+ "sha2",
  "slotmap",
  "smol_str",
  "streaming-iterator",

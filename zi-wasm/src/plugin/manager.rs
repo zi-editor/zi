@@ -16,6 +16,7 @@ use wasmtime::component::Component;
 use zi::command::{CommandRange, Word};
 use zi::{Client, dirs};
 
+use super::cache::load_component;
 use super::host::PluginHost;
 use super::runtime::{EpochTicking, engine, linker, new_store};
 use super::state::HostState;
@@ -179,7 +180,7 @@ fn load_plugin_components(
             return Ok(None);
         }
 
-        let component = Component::from_file(engine, entry.path())?;
+        let (component, _lookup) = load_component(engine, &entry.path())?;
         Ok(Some(component))
     })
 }

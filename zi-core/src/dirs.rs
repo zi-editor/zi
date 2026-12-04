@@ -71,6 +71,10 @@ pub fn state() -> PathBuf {
     xdg_dir("XDG_STATE_HOME", Path::new(".local/state")).join("zi")
 }
 
+pub fn cache() -> PathBuf {
+    xdg_dir("XDG_CACHE_HOME", Path::new(".cache")).join("zi")
+}
+
 pub fn config() -> &'static Path {
     &dirs().config_dir
 }

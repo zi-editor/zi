@@ -1,4 +1,5 @@
 mod api;
+mod cache;
 mod host;
 mod manager;
 mod runtime;
