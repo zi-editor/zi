@@ -40,6 +40,7 @@ bitflags::bitflags! {
     #[derive(Debug, Clone, Copy)]
     pub struct BufferFlags: u8 {
         const DIRTY = 1 << 0;
+        const LANGUAGE_SERVICES = 1 << 1;
     }
 
     #[derive(Debug, Clone, Copy)]
@@ -146,12 +147,13 @@ pub(crate) trait BufferHistory {
 // This wraps the trait to provide common functionality and to make it easier to control method privacy.
 pub struct Buffer {
     marks: Marks,
+    flags: BufferFlags,
     inner: Box<dyn BufferInternal>,
 }
 
 impl Buffer {
     pub(crate) fn new(buffer: impl BufferInternal + 'static) -> Self {
-        Self { inner: buffer.boxed(), marks: Marks::default() }
+        Self { inner: buffer.boxed(), flags: BufferFlags::empty(), marks: Marks::default() }
     }
 
     pub fn id(&self) -> BufferId {
@@ -171,7 +173,11 @@ impl Buffer {
     }
 
     pub fn flags(&self) -> BufferFlags {
-        self.inner.flags()
+        self.inner.flags() | self.flags
+    }
+
+    pub(crate) fn insert_flags(&mut self, flags: BufferFlags) {
+        self.flags.insert(flags);
     }
 
     pub fn text(&self) -> &(dyn AnyText + 'static) {

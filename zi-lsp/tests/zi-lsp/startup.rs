@@ -376,3 +376,29 @@ async fn lsp_language_added_after_open_without_services_does_not_start() -> zi::
     cx.cleanup().await;
     Ok(())
 }
+
+#[tokio::test]
+async fn lsp_reload_keeps_language_services() -> zi::Result<()> {
+    let cx = new("").await;
+    let service_id = LanguageServiceId::from("startup-reloaded");
+    let opened = Arc::new(Mutex::new(Vec::<Url>::new()));
+
+    let path = cx.tempfile("a")?;
+    cx.open(&path, zi::OpenFlags::SPAWN_LANGUAGE_SERVICES).await?;
+    let client = cx.with(|editor| editor.client()).await;
+    zi::command::reload(&client).await?;
+
+    let mut initialized = on_initialized(service_id);
+    let server = fake_server(Arc::clone(&opened));
+    cx.with(move |editor| {
+        editor.language_config_mut().add_language_service(service_id, server);
+        editor.add_language(zi::filetype!(text), LanguageConfig::new([service_id]))
+    })
+    .await?;
+    initialized.recv().await.unwrap();
+
+    assert_eq!(*opened.lock().unwrap(), [Url::from_file_path(&path).unwrap()]);
+
+    cx.cleanup().await;
+    Ok(())
+}

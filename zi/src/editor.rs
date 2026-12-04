@@ -32,7 +32,7 @@ mod undo;
 mod views;
 pub mod visual;
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::ops::{self, Index, IndexMut};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -175,7 +175,6 @@ pub struct Editor {
     active_language_services_by_ft: HashMap<FileType, Vec<LanguageServiceId>>,
     /// Services that are starting, or whose last start failed.
     language_service_startups: HashMap<LanguageServiceId, LanguageServiceStartup>,
-    file_types_wanting_language_services: HashSet<FileType>,
     callbacks_tx: CallbacksSender,
     requests_tx: tokio::sync::mpsc::Sender<Request>,
     tree: layout::ViewTree,
@@ -362,7 +361,6 @@ impl Editor {
             active_language_services: Default::default(),
             active_language_services_by_ft: Default::default(),
             language_service_startups: Default::default(),
-            file_types_wanting_language_services: Default::default(),
             state: Default::default(),
             search_state: Default::default(),
             status_error: Default::default(),

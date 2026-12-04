@@ -556,6 +556,9 @@ pub async fn reload(client: &Client) -> crate::Result<()> {
             if buf.is_readonly() {
                 open_flags |= OpenFlags::READONLY;
             }
+            if buf.flags().contains(BufferFlags::LANGUAGE_SERVICES) {
+                open_flags |= OpenFlags::SPAWN_LANGUAGE_SERVICES;
+            }
             let fut = editor.open(path, open_flags);
             async {
                 fut?.await?;

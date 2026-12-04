@@ -16,8 +16,8 @@ use crate::buffer::picker::{BufferPicker, BufferPickerEntry};
 use crate::language_service::{LanguageServiceInstance, StartError, lstypes};
 use crate::lstypes::{TextExt, WorkspaceFolder};
 use crate::{
-    BufferId, Editor, FileType, LanguageClient, LanguageConfig, LanguageService, LanguageServiceId,
-    Location, OpenFlags, ViewId,
+    BufferFlags, BufferId, Editor, FileType, LanguageClient, LanguageConfig, LanguageService,
+    LanguageServiceId, Location, OpenFlags, ViewId,
 };
 
 impl Editor {
@@ -201,7 +201,9 @@ impl Editor {
 
     pub fn add_language(&mut self, ft: FileType, config: LanguageConfig) -> Result<()> {
         self.language_config.add_language(ft, config);
-        if self.file_types_wanting_language_services.contains(&ft) {
+        if self.buffers().any(|buf| {
+            buf.file_type() == ft && buf.flags().contains(BufferFlags::LANGUAGE_SERVICES)
+        }) {
             self.spawn_language_services_for_ft(ft)?;
         }
         Ok(())
