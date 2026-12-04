@@ -57,3 +57,25 @@ async fn picker_input() {
     .await;
     cx.cleanup().await;
 }
+
+#[tokio::test]
+async fn explorer_opened_behind_picker() {
+    let cx = new("").await;
+    cx.with(|editor| {
+        let start_view = editor.view(zi::Active).id();
+        editor.open_file_picker(".");
+        let picker_buf = editor.buffer(zi::Active).id();
+
+        editor.open_file_explorer_in(start_view, ".");
+        assert_eq!(editor.buffer(zi::Active).id(), picker_buf, "the picker should keep focus");
+        assert_eq!(editor.mode(), zi::Mode::Insert);
+        assert_eq!(editor.buffer(start_view).file_type(), zi::filetype!(explorer));
+
+        editor.input("<Esc>").unwrap();
+        assert_eq!(editor.views().count(), 1, "the picker should close");
+        assert_eq!(editor.view(zi::Active).id(), start_view);
+        assert_eq!(editor.buffer(zi::Active).file_type(), zi::filetype!(explorer));
+    })
+    .await;
+    cx.cleanup().await;
+}

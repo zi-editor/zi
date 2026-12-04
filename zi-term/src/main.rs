@@ -66,10 +66,11 @@ async fn main() -> anyhow::Result<ExitCode> {
         flags.insert(zi::OpenFlags::READONLY);
     }
     let client = editor.client();
+    let start_view = editor.view(zi::Active).id();
     tokio::spawn(async move {
         plugins_initialized.await;
         match opts.path {
-            Some(path) => open(client, path, flags).await,
+            Some(path) => open(client, start_view, path, flags).await,
             None => Ok(()),
         }
     });
@@ -144,13 +145,26 @@ async fn quit_on_exit_request(client: zi::Client, signal: impl Future<Output = u
     client.quit();
 }
 
-async fn open(client: zi::Client, path: PathBuf, flags: zi::OpenFlags) -> zi::Result<()> {
+async fn open(
+    client: zi::Client,
+    view: zi::ViewId,
+    path: PathBuf,
+    flags: zi::OpenFlags,
+) -> zi::Result<()> {
     if path.is_dir() {
         std::env::set_current_dir(&path)?;
-        client.with(|editor| editor.open_file_explorer(".")).await;
+        client.with(move |editor| editor.open_file_explorer_in(target(editor, view), ".")).await;
         return Ok(());
     }
 
-    client.with(move |editor| editor.open(path, flags)).await?.await?;
+    let buf = client
+        .with(move |editor| editor.open(path, flags | zi::OpenFlags::BACKGROUND))
+        .await?
+        .await?;
+    client.with(move |editor| editor.set_buffer(target(editor, view), buf)).await;
     Ok(())
+}
+
+fn target(editor: &zi::Editor, view: zi::ViewId) -> zi::ViewId {
+    if editor.has_view(view) { view } else { editor.view(zi::Active).id() }
 }

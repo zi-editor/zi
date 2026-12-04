@@ -9,9 +9,14 @@ struct PickerViews {
 
 impl Editor {
     pub fn open_file_explorer(&mut self, path: impl AsRef<Path>) {
-        inner(self, path.as_ref());
+        self.open_file_explorer_in(Active, path);
+    }
 
-        fn inner(editor: &mut Editor, path: &Path) {
+    pub fn open_file_explorer_in(&mut self, view: impl Selector<ViewId>, path: impl AsRef<Path>) {
+        let view = view.select(self);
+        inner(self, view, path.as_ref());
+
+        fn inner(editor: &mut Editor, view: ViewId, path: &Path) {
             let mut injector = None;
             let buf = editor.db.insert_buffer(|id| {
                 let (explorer, inj) = ExplorerBuffer::new(
@@ -39,8 +44,10 @@ impl Editor {
             });
 
             let injector = injector.unwrap();
-            editor.set_buffer(Active, buf);
-            editor.set_mode(Mode::Normal);
+            editor.set_buffer(view, buf);
+            if view == editor.tree().active() {
+                editor.set_mode(Mode::Normal);
+            }
 
             // Cannot use parallel iterator as it doesn't sort.
             let walk = ignore::WalkBuilder::new(path)
