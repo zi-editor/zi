@@ -170,6 +170,7 @@ impl Editor {
         Self::subscribe_async_hooks().await;
 
         frontend.render(self)?;
+        tracing::info!(target: crate::STARTUP_TARGET, "rendered first frame");
 
         let plugin_manager_handles = self
             .plugin_managers

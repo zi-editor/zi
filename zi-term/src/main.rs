@@ -5,12 +5,18 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::OnceLock;
 use std::sync::mpsc::Receiver;
+use std::time::Instant;
 
 use clap::Parser;
 use crossterm::event::EventStream;
 use futures_util::StreamExt;
 use tokio::sync::Notify;
-use tracing_subscriber::EnvFilter;
+use tracing::Level;
+use tracing_subscriber::filter::Targets;
+use tracing_subscriber::fmt::time::Uptime;
+use tracing_subscriber::layer::SubscriberExt as _;
+use tracing_subscriber::util::SubscriberInitExt as _;
+use tracing_subscriber::{EnvFilter, Layer as _};
 use tui::Terminal;
 use tui::backend::CrosstermBackend;
 use zi::input::Event;
@@ -24,6 +30,9 @@ static EXIT_CODE: OnceLock<u8> = OnceLock::new();
 struct Opts {
     #[clap(long)]
     log: Option<PathBuf>,
+    /// Write how long each startup step took to this file.
+    #[clap(long)]
+    startuptime: Option<PathBuf>,
     path: Option<PathBuf>,
     #[clap(long)]
     readonly: bool,
@@ -31,14 +40,17 @@ struct Opts {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<ExitCode> {
+    let start = Instant::now();
     let opts = Opts::parse();
-    init_logging(opts.log)?;
+    init_logging(start, opts.log, opts.startuptime)?;
+    tracing::info!(target: zi::STARTUP_TARGET, "starting");
 
     let stdout = io::stdout().lock();
     let term = Terminal::new(CrosstermBackend::new(stdout))?;
     let size = term.size()?;
     let (mut editor, tasks) =
         zi::Editor::new(zi_wasm::WasmBackend::default(), (size.width, size.height));
+    tracing::debug!(target: zi::STARTUP_TARGET, "created editor");
 
     assert!(editor.register_plugin_manager(zi_wasm::PluginManager::default()).is_none());
 
@@ -47,6 +59,7 @@ async fn main() -> anyhow::Result<ExitCode> {
         for cmd in std::fs::read_to_string(init_path)?.parse::<zi::Commands>()? {
             editor.execute(cmd)?;
         }
+        tracing::debug!(target: zi::STARTUP_TARGET, "ran init.zi");
     }
 
     let signal = exit_signal()?;
@@ -66,7 +79,11 @@ async fn main() -> anyhow::Result<ExitCode> {
     let client = editor.client();
     let start_view = editor.view(zi::Active).id();
     if let Some(path) = opts.path {
-        tokio::spawn(open(client, start_view, path, flags));
+        tokio::spawn(async move {
+            let res = open(client, start_view, path, flags).await;
+            tracing::info!(target: zi::STARTUP_TARGET, "opened startup path");
+            res
+        });
     }
 
     tokio::task::yield_now().await;
@@ -76,23 +93,44 @@ async fn main() -> anyhow::Result<ExitCode> {
     Ok(ExitCode::from(EXIT_CODE.get().copied().unwrap_or(0)))
 }
 
-fn init_logging(log: Option<PathBuf>) -> io::Result<()> {
+fn init_logging(
+    start: Instant,
+    log: Option<PathBuf>,
+    startuptime: Option<PathBuf>,
+) -> io::Result<()> {
     let log = match log {
-        Some(log) => log,
+        Some(log) => Some(log),
         None if std::env::var(ZI_LOG).is_ok() => {
             let state = zi::dirs::state();
             std::fs::create_dir_all(&state)?;
-            state.join("zi.log")
+            Some(state.join("zi.log"))
         }
-        None => return Ok(()),
+        None => None,
     };
 
-    let file = std::fs::OpenOptions::new().create(true).append(true).open(log)?;
-    tracing_subscriber::fmt()
-        .with_writer(file)
-        .with_ansi(false)
-        .with_env_filter(EnvFilter::from_env(ZI_LOG))
-        .init();
+    let log = match log {
+        Some(log) => {
+            let file = std::fs::OpenOptions::new().create(true).append(true).open(log)?;
+            let layer = tracing_subscriber::fmt::layer().with_writer(file).with_ansi(false);
+            Some(layer.with_filter(EnvFilter::from_env(ZI_LOG)))
+        }
+        None => None,
+    };
+
+    let startuptime = match startuptime {
+        Some(path) => {
+            let layer = tracing_subscriber::fmt::layer()
+                .with_writer(std::fs::File::create(path)?)
+                .with_timer(Uptime::from(start))
+                .with_ansi(false)
+                .with_level(false)
+                .with_target(false);
+            Some(layer.with_filter(Targets::new().with_target(zi::STARTUP_TARGET, Level::TRACE)))
+        }
+        None => None,
+    };
+
+    tracing_subscriber::registry().with(log).with(startuptime).init();
     Ok(())
 }
 

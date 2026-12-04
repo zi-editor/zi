@@ -78,7 +78,9 @@ impl PluginManager {
     }
 
     async fn instantiate_all(self: &Arc<Self>, client: &Client) -> Vec<PluginHost> {
+        let start = Instant::now();
         let engine = engine();
+        tracing::debug!(target: zi::STARTUP_TARGET, elapsed = ?start.elapsed(), "created wasm engine");
         let hosts = load_plugin_components(engine)
             .then(|component| self.instantiate(engine, client, component))
             .filter_map(|host| async {
@@ -89,7 +91,7 @@ impl PluginManager {
             })
             .collect::<Vec<_>>()
             .await;
-        tracing::info!(n = hosts.len(), "instantiated plugins");
+        tracing::info!(target: zi::STARTUP_TARGET, n = hosts.len(), elapsed = ?start.elapsed(), "instantiated plugins");
         hosts
     }
 
@@ -100,9 +102,11 @@ impl PluginManager {
         component: anyhow::Result<Component>,
     ) -> anyhow::Result<PluginHost> {
         let component = component?;
+        let start = Instant::now();
         let linker = linker(engine)?;
         let mut store = new_store(engine, HostState::new(client.clone()));
         let plugin = Plugin::instantiate_async(&mut store, &component, &linker).await?;
+        tracing::debug!(target: zi::STARTUP_TARGET, elapsed = ?start.elapsed(), "instantiated plugin");
         Ok(PluginHost::new(self.clone(), store, plugin))
     }
 }
@@ -157,7 +161,10 @@ impl zi::plugin::PluginManager for PluginManager {
     async fn start(self: Arc<Self>, client: Client) -> anyhow::Result<()> {
         let hosts = self.instantiate_all(&client).await;
         let timeout = client.with(|editor| *editor.settings().plugin_init_timeout.read()).await;
-        let running = run_all(initialize_all(hosts, timeout).await);
+        let start = Instant::now();
+        let initialized = initialize_all(hosts, timeout).await;
+        tracing::info!(target: zi::STARTUP_TARGET, n = initialized.len(), elapsed = ?start.elapsed(), "initialized plugins");
+        let running = run_all(initialized);
         self.initialized.send_replace(true);
         wait_for_all(running).await;
         Ok(())
@@ -205,7 +212,7 @@ async fn initialize(
     let name = host.name().unwrap_or("<unnamed>").to_owned();
     match result {
         Ok(Ok(receiver)) => {
-            tracing::debug!(plugin = name, elapsed = ?start.elapsed(), "initialized plugin");
+            tracing::debug!(target: zi::STARTUP_TARGET, plugin = name, elapsed = ?start.elapsed(), "initialized plugin");
             return Some((host, receiver));
         }
         Ok(Err(err)) => tracing::error!(

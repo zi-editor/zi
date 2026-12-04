@@ -180,7 +180,7 @@ fn load_language(
             .expect("set during initialization and we always re-set it after");
         let now = std::time::Instant::now();
         let language = store.load_language(file_type.as_str(), wasm);
-        tracing::info!(%file_type, dur = ?now.elapsed(), "loaded wasm language");
+        tracing::info!(target: zi::STARTUP_TARGET, %file_type, elapsed = ?now.elapsed(), "loaded wasm language");
         parser.set_wasm_store(store).expect("this succeeded during initialization");
         language
     })

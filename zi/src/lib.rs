@@ -61,5 +61,7 @@ pub use self::syntax::{IndentQuery, IndentQueryError, Syntax, Theme};
 pub use self::view::{VerticalAlignment, View};
 pub use zi_marktree::InsertError as MarkInsertError;
 
+pub const STARTUP_TARGET: &str = "zi::startup";
+
 pub type Error = anyhow::Error;
 pub type Result<T, E = Error> = std::result::Result<T, E>;
