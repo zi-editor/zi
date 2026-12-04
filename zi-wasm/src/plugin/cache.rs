@@ -34,6 +34,7 @@ pub(super) fn load_component(engine: &Engine, path: &Path) -> anyhow::Result<(Co
     };
 
     tracing::debug!(
+        target: zi::STARTUP_TARGET,
         path = %path.display(),
         cache = ?lookup,
         elapsed = ?start.elapsed(),
