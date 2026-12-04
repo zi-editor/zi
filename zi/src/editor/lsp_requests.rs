@@ -199,6 +199,31 @@ impl Editor {
         }
     }
 
+    /// Resolves once `service_id` is initialized: at once if it already is.
+    pub fn language_service_initialized(
+        &self,
+        service_id: LanguageServiceId,
+    ) -> impl Future<Output = ()> + Send + 'static {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        if self.active_language_services.contains_key(&service_id) {
+            let _ = tx.send(());
+        } else {
+            // Events are dispatched on the editor's thread, so none can fire between the check
+            // above and this subscription.
+            let tx = parking_lot::Mutex::new(Some(tx));
+            event::subscribe_with::<event::DidInitializeLanguageService>(move |_editor, event| {
+                if event.service_id != service_id {
+                    return event::HandlerResult::Continue;
+                }
+                if let Some(tx) = tx.lock().take() {
+                    let _ = tx.send(());
+                }
+                event::HandlerResult::Unsubscribe
+            });
+        }
+        async move { rx.await.expect("the sender is only dropped after it sends") }
+    }
+
     pub fn add_language(&mut self, ft: FileType, config: LanguageConfig) -> Result<()> {
         self.language_config.add_language(ft, config);
         if self

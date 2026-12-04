@@ -86,7 +86,7 @@ async fn lsp_status_running_service() -> zi::Result<()> {
     assert_eq!((*defined, &text[..]), (service_id, &[zi::filetype!(text)][..]));
     assert_eq!((*undefined, &json[..]), ("undefined".into(), &[zi::filetype!(json)][..]));
 
-    let initialized = zi::event::language_service_initialized(service_id);
+    let initialized = cx.with(move |editor| editor.language_service_initialized(service_id)).await;
     cx.open_tmp("abc", zi::OpenFlags::LANGUAGE_SERVICES).await?;
     initialized.await;
 

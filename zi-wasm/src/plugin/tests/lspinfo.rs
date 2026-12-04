@@ -81,7 +81,8 @@ async fn report_running_and_failed_services() -> anyhow::Result<()> {
         let plugin = load_bundled(&mut store, "lspinfo").await?;
         plugin.zi_api_lifecycle().call_initialize(&mut store).await?;
 
-        let initialized = zi::event::language_service_initialized("gopls".into());
+        let initialized =
+            client.with(|editor| editor.language_service_initialized("gopls".into())).await;
         open(&client, go_test_file(), zi::OpenFlags::LANGUAGE_SERVICES).await?;
         tokio::time::timeout(Duration::from_secs(40), initialized)
             .await

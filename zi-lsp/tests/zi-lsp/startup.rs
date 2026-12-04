@@ -48,7 +48,7 @@ async fn lsp_concurrent_open_spawns_once() -> zi::Result<()> {
     })
     .await;
 
-    let initialized = zi::event::language_service_initialized(service_id);
+    let initialized = cx.with(move |editor| editor.language_service_initialized(service_id)).await;
     let a = cx.tempfile("a")?;
     let b = cx.tempfile("b")?;
     cx.open(&a, zi::OpenFlags::LANGUAGE_SERVICES).await?;
@@ -56,6 +56,10 @@ async fn lsp_concurrent_open_spawns_once() -> zi::Result<()> {
 
     init_tx.send(true).unwrap();
     initialized.await;
+    let initialized = cx.with(move |editor| editor.language_service_initialized(service_id)).await;
+    tokio::time::timeout(Duration::from_secs(1), initialized)
+        .await
+        .expect("an initialized service should resolve at once");
 
     assert_eq!(inits.load(atomic::Ordering::SeqCst), 1, "expected exactly one server spawn");
     let opened = opened.lock().unwrap().clone();
@@ -124,7 +128,7 @@ async fn lsp_shared_service_across_filetypes() -> zi::Result<()> {
     std::fs::write(&js, "a")?;
     std::fs::write(&ts, "b")?;
 
-    let initialized = zi::event::language_service_initialized(service_id);
+    let initialized = cx.with(move |editor| editor.language_service_initialized(service_id)).await;
     cx.open(&js, zi::OpenFlags::LANGUAGE_SERVICES).await?;
     initialized.await;
 
@@ -186,7 +190,7 @@ async fn lsp_failed_initialize_can_retry() -> zi::Result<()> {
     })
     .await;
 
-    let initialized = zi::event::language_service_initialized(service_id);
+    let initialized = cx.with(move |editor| editor.language_service_initialized(service_id)).await;
     cx.open_tmp("", zi::OpenFlags::LANGUAGE_SERVICES).await?;
     let err = wait_for_error(&cx).await;
     assert!(err.contains("first init fails"), "{err}");
@@ -279,7 +283,7 @@ impl zi::Frontend for StopFlag {
 async fn lsp_shutdown_finishes_when_a_server_does_not_reply() -> zi::Result<()> {
     let (mut editor, tasks) = zi::Editor::new(zi::DummyBackend, (80, 24));
     let service_id = LanguageServiceId::from("shutdown-hang");
-    let initialized = zi::event::language_service_initialized(service_id);
+    let initialized = editor.language_service_initialized(service_id);
     let (shutdown_tx, mut shutdown_rx) = mpsc::unbounded_channel();
     let stopped = Arc::new(AtomicBool::new(false));
     let frontend = StopFlag(Arc::clone(&stopped));
@@ -337,7 +341,7 @@ async fn lsp_language_added_after_open_starts_services() -> zi::Result<()> {
     let path = cx.tempfile("a")?;
     cx.open(&path, zi::OpenFlags::LANGUAGE_SERVICES).await?;
 
-    let initialized = zi::event::language_service_initialized(service_id);
+    let initialized = cx.with(move |editor| editor.language_service_initialized(service_id)).await;
     let server = fake_server(Arc::clone(&opened));
     cx.with(move |editor| {
         editor.language_config_mut().add_language_service(service_id, server);
@@ -385,7 +389,7 @@ async fn lsp_reload_keeps_language_services() -> zi::Result<()> {
     let client = cx.with(|editor| editor.client()).await;
     zi::command::reload(&client).await?;
 
-    let initialized = zi::event::language_service_initialized(service_id);
+    let initialized = cx.with(move |editor| editor.language_service_initialized(service_id)).await;
     let server = fake_server(Arc::clone(&opened));
     cx.with(move |editor| {
         editor.language_config_mut().add_language_service(service_id, server);
@@ -418,7 +422,7 @@ async fn lsp_set_languageservices_starts_services() -> zi::Result<()> {
     let path = cx.tempfile("a")?;
     cx.open(&path, zi::OpenFlags::empty()).await?;
 
-    let initialized = zi::event::language_service_initialized(service_id);
+    let initialized = cx.with(move |editor| editor.language_service_initialized(service_id)).await;
     cx.with(|editor| zi::command::set_option(editor, "languageservices", "true")).await?;
     initialized.await;
 
@@ -449,7 +453,7 @@ async fn lsp_starts_for_buffer_whose_file_type_is_added() -> zi::Result<()> {
     let buf = cx.open(&path, zi::OpenFlags::LANGUAGE_SERVICES).await?;
     assert_eq!(cx.with(move |editor| editor[buf].file_type()).await, zi::filetype!(text));
 
-    let initialized = zi::event::language_service_initialized(service_id);
+    let initialized = cx.with(move |editor| editor.language_service_initialized(service_id)).await;
     cx.with(move |editor| editor.add_file_type(ft, &["zt"], &[] as &[&str])).await.unwrap();
     initialized.await;
 
