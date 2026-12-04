@@ -1,7 +1,8 @@
 use std::sync::OnceLock;
 
 use tokio::sync::OnceCell;
-use zi_nvim::{CompareFlags, Fixture, Nvim, TestCase, spawn};
+use zi::buffer::IndentSettings;
+use zi_nvim::{BufferOptions, CompareFlags, Fixture, Nvim, TestCase, spawn};
 
 #[global_allocator]
 static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
@@ -70,6 +71,76 @@ t!(I, "V[jk]*d", nvim_visual_line_delete);
 t!(I, "V[jk]*y", nvim_visual_line_yank);
 t!(I_NO_TRAILING_SPACE, "V[jk]*c<ESC>", nvim_visual_line_change);
 
+/// Opens lines in `lang` buffers made of `$lines`, comparing the tree-sitter indent with nvim
+/// running nvim-treesitter's indentexpr.
+macro_rules! indent {
+    ($lang:literal, $indent:expr, $lines:literal, $name:ident) => {
+        indent!($lang, $indent, $lines, r"([jk]|ox<ESC>|Ox<ESC>|A<CR>x<ESC>)+", $name);
+    };
+    ($lang:literal, $indent:expr, $lines:literal, $inputs:literal, $name:ident) => {
+        ::proptest::proptest! {
+            // Fewer cases than the default, to stay under nextest's local timeout.
+            #![proptest_config(::proptest::prelude::ProptestConfig::with_cases(64))]
+            #[test]
+            fn $name(inputs in $inputs, text in $lines) {
+                let options = BufferOptions {
+                    file_type: Some(zi::FileType::from_name($lang)),
+                    indent: $indent,
+                    ..BufferOptions::default()
+                };
+                // A final newline would be an extra empty line to nvim.
+                let text = text.strip_suffix('\n').unwrap_or(&text).to_owned();
+                run_case(TestCase::new(text, inputs.as_str()).with_options(options), CompareFlags::empty())
+            }
+        }
+    };
+}
+
+indent!(
+    "rust",
+    IndentSettings::Spaces(4),
+    r"(fn f\(\) \{\n|    let x = 1;\n|\}\n|    if x \{\n|    g\(\n|        a,\n|    \);\n|    // c\n|    match x \{\n|        _ => \{\}\n){1,8}",
+    nvim_indent_rust
+);
+indent!(
+    "python",
+    IndentSettings::Spaces(4),
+    r"(def f\(\):\n|    x = 1\n|    return x\n|    if x:\n|        pass\n|    else:\n|x = g\(\n|    a,\n|\)\n|class C:\n){1,8}",
+    nvim_indent_python
+);
+indent!(
+    "c",
+    IndentSettings::Spaces(4),
+    r"(int f\(void\) \{\n|    int x = 1;\n|\}\n|    if \(x\)\n|        g\(\);\n|    switch \(x\) \{\n|    case 1:\n|    /\* c \*/\n|    g\(a,\n){1,8}",
+    nvim_indent_c
+);
+indent!(
+    "lua",
+    IndentSettings::Spaces(2),
+    r"(local function f\(\)\n|  local x = 1\n|end\n|  if x then\n|  else\n|local t = \{\n|  a = 1,\n|\}\n|  for i = 1, 2 do\n){1,8}",
+    nvim_indent_lua
+);
+indent!(
+    "go",
+    IndentSettings::Tabs,
+    r"(func f\(\) \{\n|\tx := 1\n|\}\n|\tif x \{\n|\tswitch x \{\n|\tcase 1:\n|\t\tg\(\)\n|\tg\(\n){1,8}",
+    // No `j` or `k`: from a tab, vim's cursor keeps the tab's last column and zi's its first.
+    r"(ox<ESC>|Ox<ESC>|A<CR>x<ESC>)+",
+    nvim_indent_go
+);
+indent!(
+    "javascript",
+    IndentSettings::Spaces(2),
+    r"(function f\(\) \{\n|  const x = 1;\n|\}\n|  if \(x\) \{\n|const o = \{\n|  a: 1,\n|\};\n|  g\(\n|  \]\);\n){1,8}",
+    nvim_indent_javascript
+);
+indent!(
+    "nix",
+    IndentSettings::Spaces(2),
+    r"(\{\n|  a = 1;\n|\}\n|let\n|in\n|  b = \{\n|  \};\n|\[\n|\]\n){1,8}",
+    nvim_indent_nix
+);
+
 /// Useful to test a particular case
 #[test]
 fn scratch() {
@@ -84,8 +155,13 @@ fn scratch() {
 
 #[track_caller]
 fn run(text: impl Into<String>, inputs: &str, flags: CompareFlags) {
+    run_case(TestCase::new(text, inputs), flags);
+}
+
+#[track_caller]
+fn run_case(case: TestCase, flags: CompareFlags) {
     rt().block_on(async move {
-        let fixture = Fixture::new([TestCase::new(text, inputs)]);
+        let fixture = Fixture::new([case]);
         let nvim = nvim(&fixture).await;
         fixture.nvim_vs_zi_with(nvim, flags).await.unwrap();
     });

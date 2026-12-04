@@ -1,0 +1,127 @@
+filetype: rust
+
+==== o after an opening brace
+fn main() {
+}
+----
+ox<ESC>
+
+==== O on a closing brace
+fn main() {
+}
+----
+jOx<ESC>
+
+==== enter between braces
+fn main() {}
+----
+f{a<CR>x<ESC>
+
+==== o inside a block
+fn main() {
+    let x = 1;
+}
+----
+jox<ESC>
+
+==== o after a statement continues the block
+fn main() {
+    let x = 1;
+    let y = 2;
+}
+----
+2jox<ESC>
+
+==== o at the end of a nested block
+impl Foo {
+    fn f(&self) {
+        if self.x {
+            g();
+        }
+    }
+}
+----
+4jox<ESC>
+
+==== O above a nested closing brace
+impl Foo {
+    fn f(&self) {
+        g();
+    }
+}
+----
+3jOx<ESC>
+
+==== o after an unfinished call
+fn main() {
+    foo(
+}
+----
+jox<ESC>
+
+==== o in call arguments
+fn main() {
+    foo(
+        a,
+    );
+}
+----
+2jox<ESC>
+
+==== o after a match arm
+fn f(x: u8) {
+    match x {
+        0 => {}
+        _ => {}
+    }
+}
+----
+2jox<ESC>
+
+==== o in a struct
+struct S {
+    a: u8,
+}
+----
+jox<ESC>
+
+==== o after a method chain start
+fn f() {
+    let v = xs
+        .iter()
+        .map(g);
+}
+----
+2jox<ESC>
+
+==== o after a line comment
+fn f() {
+    // comment
+}
+----
+jox<ESC>
+
+==== o after a trailing comment on a brace
+fn f() { // comment
+}
+----
+ox<ESC>
+
+==== o at the top level
+use std::io;
+----
+ox<ESC>
+
+==== enter in the middle of a block line
+fn f() { g(); }
+----
+fga<CR>x<ESC>
+
+==== o after where
+fn f<T>()
+where
+    T: Copy,
+{
+}
+----
+2jox<ESC>

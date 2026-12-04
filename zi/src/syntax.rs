@@ -6,11 +6,18 @@ use zi_text::{AnyText, AnyTextMut, Deltas};
 
 pub use self::highlight::{HighlightId, HighlightMap, HighlightName, Theme};
 use crate::FileType;
+pub use zi_indent::{IndentQuery, IndentQueryError};
 
 pub trait Syntax: Send + Sync + 'static {
     fn file_type(&self) -> FileType;
 
     fn highlights_query(&self) -> &Query;
+
+    /// The language's indent query, if it has one.
+    fn indents_query(&self) -> Option<&IndentQuery>;
+
+    /// The syntax tree of the text, as of the last `set` or `edit`.
+    fn tree(&self) -> Option<&Tree>;
 
     /// Set the text of the syntax tree.
     /// Prefer using `edit` if there is a delta available.

@@ -1,0 +1,53 @@
+filetype: lua
+indent: spaces 2
+
+==== o after a function
+local function f()
+end
+----
+ox<ESC>
+
+==== O on end
+local function f()
+  return 1
+end
+----
+2jOx<ESC>
+
+==== o in a table
+local t = {
+  a = 1,
+}
+----
+jox<ESC>
+
+==== o after then
+if x then
+end
+----
+ox<ESC>
+
+==== o after else
+if x then
+  a()
+else
+end
+----
+2jox<ESC>
+
+==== o in a for loop
+for i = 1, 10 do
+  f(i)
+end
+----
+jox<ESC>
+
+==== o after an unfinished call
+f(
+----
+ox<ESC>
+
+==== enter between braces
+local t = {}
+----
+f{a<CR>x<ESC>

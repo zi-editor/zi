@@ -1,3 +1,4 @@
+use std::io;
 use std::path::Path;
 
 use ustr::Ustr;
@@ -8,10 +9,11 @@ use super::db::ViewQueries as _;
 use super::{Selector, mode};
 use crate::buffer::{self, Buffer, InspectorBuffer, TextBuffer};
 use crate::namespace::NamespaceQueries as _;
+use crate::syntax::Syntax;
 use crate::view::{ViewGroup, ViewGroupQueries as _};
 use crate::{
-    BufferId, Direction, Editor, Namespace, NamespaceId, VerticalAlignment, View, ViewGroupId,
-    ViewId, event, filetype,
+    BufferId, Direction, Editor, FileType, Namespace, NamespaceId, VerticalAlignment, View,
+    ViewGroupId, ViewId, event, filetype,
 };
 
 impl Editor {
@@ -216,18 +218,34 @@ impl Editor {
         text: &str,
         settings: buffer::Settings,
     ) -> BufferId {
+        self.insert_text_buffer(name, text, settings, filetype!(text), None)
+    }
+
+    /// Like [`Editor::create_buffer`], but of file type `ft`, with the syntax the backend has for
+    /// it.
+    pub fn create_buffer_with_file_type(
+        &mut self,
+        name: impl AsRef<Path>,
+        text: &str,
+        settings: buffer::Settings,
+        ft: FileType,
+    ) -> io::Result<BufferId> {
+        let syntax = self.backend.new_syntax(ft)?;
+        Ok(self.insert_text_buffer(name, text, settings, ft, syntax))
+    }
+
+    fn insert_text_buffer(
+        &mut self,
+        name: impl AsRef<Path>,
+        text: &str,
+        settings: buffer::Settings,
+        ft: FileType,
+        syntax: Option<Box<dyn Syntax>>,
+    ) -> BufferId {
         let theme = self.theme();
         let theme = theme.read();
         self.db.insert_buffer(|id| {
-            Buffer::new(TextBuffer::new(
-                id,
-                settings,
-                filetype!(text),
-                name,
-                Rope::from(text),
-                &theme,
-                None,
-            ))
+            Buffer::new(TextBuffer::new(id, settings, ft, name, Rope::from(text), &theme, syntax))
         })
     }
 

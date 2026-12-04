@@ -1,0 +1,36 @@
+filetype: json
+indent: spaces 2
+
+==== o after an opening brace
+{
+}
+----
+ox<ESC>
+
+==== o after a member
+{
+  "a": 1,
+}
+----
+jox<ESC>
+
+==== O on a closing brace
+{
+  "a": 1
+}
+----
+2jOx<ESC>
+
+==== o in a nested array
+{
+  "a": [
+    1,
+  ]
+}
+----
+2jox<ESC>
+
+==== enter between brackets
+[]
+----
+a<CR>x<ESC>

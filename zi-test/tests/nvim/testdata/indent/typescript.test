@@ -1,0 +1,50 @@
+filetype: typescript
+indent: spaces 2
+
+==== o in an interface
+interface I {
+  a: number;
+}
+----
+jox<ESC>
+
+==== o after an interface's opening brace
+interface I {
+}
+----
+ox<ESC>
+
+==== o in a class method
+class C {
+  f(): void {
+  }
+}
+----
+jox<ESC>
+
+==== O on a closing brace
+class C {
+  f(): void {
+  }
+}
+----
+2jOx<ESC>
+
+==== o in a type literal
+type T = {
+  a: string;
+};
+----
+jox<ESC>
+
+==== o in an enum
+enum E {
+  A,
+}
+----
+jox<ESC>
+
+==== o after unfinished parameters
+function f(
+----
+ox<ESC>

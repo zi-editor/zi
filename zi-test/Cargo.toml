@@ -5,6 +5,7 @@ edition = "2021"
 
 [dependencies]
 zi.workspace = true
+zi-wasm.workspace = true
 futures-util.workspace = true
 stdx.workspace = true
 expect-test.workspace = true

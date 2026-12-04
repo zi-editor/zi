@@ -1,6 +1,8 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::io;
 use std::ops::Bound;
+use std::path::Path;
 use std::sync::OnceLock;
 
 use parking_lot::RwLock;
@@ -9,8 +11,8 @@ use zi::tree_sitter::{
     self, InputEdit, Node, Parser, Query, QueryCapture, QueryCaptures, QueryCursor, Tree,
 };
 use zi::{
-    AnyText, AnyTextMut, AnyTextSlice, Delta, Deltas, FileType, Point, PointRange, Text, TextMut,
-    TextSlice, dirs,
+    AnyText, AnyTextMut, AnyTextSlice, Delta, Deltas, FileType, IndentQuery, Point, PointRange,
+    Text, TextMut, TextSlice, dirs,
 };
 
 impl zi::Syntax for Syntax {
@@ -21,7 +23,17 @@ impl zi::Syntax for Syntax {
 
     #[inline]
     fn highlights_query(&self) -> &Query {
-        self.highlights_query
+        self.grammar.highlights_query
+    }
+
+    #[inline]
+    fn indents_query(&self) -> Option<&IndentQuery> {
+        self.grammar.indents_query
+    }
+
+    #[inline]
+    fn tree(&self) -> Option<&Tree> {
+        self.tree.as_ref()
     }
 
     /// Set the text of the syntax tree.
@@ -29,7 +41,7 @@ impl zi::Syntax for Syntax {
     fn set(&mut self, text: &dyn AnyText) {
         self.tree = PARSER.with(|parser| {
             let mut parser = parser.borrow_mut();
-            parser.set_language(&self.language).unwrap();
+            parser.set_language(&self.grammar.language).unwrap();
             parser.parse_with_options(
                 &mut |byte, _point| text.byte_slice(byte..).chunks().next().unwrap_or(""),
                 None,
@@ -50,7 +62,7 @@ impl zi::Syntax for Syntax {
 
         let prev_tree = PARSER.with(|parser| {
             let mut parser = parser.borrow_mut();
-            parser.set_language(&self.language).unwrap();
+            parser.set_language(&self.grammar.language).unwrap();
             if let Some(tree) = parser.parse_with_options(
                 &mut |byte, _point| text.byte_slice(byte..).chunks().next().unwrap_or(""),
                 self.tree.as_ref(),
@@ -76,7 +88,7 @@ impl zi::Syntax for Syntax {
                 let node = smallest_node_that_covers_range(tree, range);
 
                 let captures = query_cursor.captures(
-                    self.highlights_query,
+                    self.grammar.highlights_query,
                     node,
                     TextProvider(source.dyn_byte_slice((Bound::Unbounded, Bound::Unbounded))),
                 );
@@ -89,9 +101,15 @@ impl zi::Syntax for Syntax {
 
 pub struct Syntax {
     file_type: FileType,
+    grammar: Grammar,
+    tree: Option<Tree>,
+}
+
+#[derive(Clone)]
+struct Grammar {
     language: tree_sitter::Language,
     highlights_query: &'static Query,
-    tree: Option<Tree>,
+    indents_query: Option<&'static IndentQuery>,
 }
 
 /// The wasm engine to use for tree-sitter.
@@ -112,15 +130,14 @@ thread_local! {
 /// A cache of tree-sitter queries for each language.
 /// Creating a query and compiling a language is very expensive, so we cache them here forever.
 /// Not concerned about memory usage because these are not large, and there are not many languages.
-static QUERY_CACHE: OnceLock<RwLock<HashMap<FileType, (tree_sitter::Language, &'static Query)>>> =
-    OnceLock::new();
+static QUERY_CACHE: OnceLock<RwLock<HashMap<FileType, Grammar>>> = OnceLock::new();
 
 impl Syntax {
     #[tracing::instrument]
     pub fn for_file_type(file_type: FileType) -> anyhow::Result<Option<Self>> {
         let cache = QUERY_CACHE.get_or_init(Default::default);
         let read_guard = cache.read();
-        let (language, highlights_query) = match read_guard.get(&file_type) {
+        let grammar = match read_guard.get(&file_type) {
             Some(cached) => cached.clone(),
             None => {
                 drop(read_guard);
@@ -134,28 +151,62 @@ impl Syntax {
                     return Ok(None);
                 }
 
-                let bytes = std::fs::read(wasm_path)?;
-                let language = PARSER.with(|parser| {
-                    let mut parser = parser.borrow_mut();
-                    let mut store = parser
-                        .take_wasm_store()
-                        .expect("set during initialization and we always re-set it after");
-                    let now = std::time::Instant::now();
-                    let language = store.load_language(file_type.as_str(), &bytes);
-                    tracing::info!(%file_type, dur = ?now.elapsed(), "loaded wasm language");
-                    parser.set_wasm_store(store).expect("this succeeded during initialization");
-                    language
-                })?;
+                let language = load_language(file_type, &std::fs::read(wasm_path)?)?;
 
                 let highlights_text = std::fs::read_to_string(highlights_path)?;
                 let highlights_query =
                     &*Box::leak(Box::new(Query::new(&language, &highlights_text)?));
-                cache.write().insert(file_type, (language.clone(), highlights_query));
-                (language, highlights_query)
+                let indents_query =
+                    load_indents_query(file_type, &language, &grammar_dir.join("indents.scm"))
+                        .map(|query| &*Box::leak(Box::new(query)));
+                let grammar = Grammar { language, highlights_query, indents_query };
+                cache.write().insert(file_type, grammar.clone());
+                grammar
             }
         };
 
-        Ok(Some(Self { file_type, language, highlights_query, tree: None }))
+        Ok(Some(Self { file_type, grammar, tree: None }))
+    }
+}
+
+fn load_language(
+    file_type: FileType,
+    wasm: &[u8],
+) -> Result<tree_sitter::Language, tree_sitter::WasmError> {
+    PARSER.with(|parser| {
+        let mut parser = parser.borrow_mut();
+        let mut store = parser
+            .take_wasm_store()
+            .expect("set during initialization and we always re-set it after");
+        let now = std::time::Instant::now();
+        let language = store.load_language(file_type.as_str(), wasm);
+        tracing::info!(%file_type, dur = ?now.elapsed(), "loaded wasm language");
+        parser.set_wasm_store(store).expect("this succeeded during initialization");
+        language
+    })
+}
+
+/// Load the language's indent query, if it has one. A query that doesn't load is logged and
+/// treated as missing, so it doesn't stop the language from highlighting.
+fn load_indents_query(
+    file_type: FileType,
+    language: &tree_sitter::Language,
+    path: &Path,
+) -> Option<IndentQuery> {
+    let source = match std::fs::read_to_string(path) {
+        Ok(source) => source,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return None,
+        Err(err) => {
+            tracing::error!(%file_type, path = %path.display(), ?err, "failed to read indent query");
+            return None;
+        }
+    };
+    match IndentQuery::new(language, &source) {
+        Ok(query) => Some(query),
+        Err(err) => {
+            tracing::error!(%file_type, path = %path.display(), ?err, "invalid indent query");
+            None
+        }
     }
 }
 
