@@ -482,7 +482,7 @@ pub(crate) fn builtin_handlers() -> HashMap<Word, Handler> {
     .collect()
 }
 
-pub fn set_option(editor: &Editor, key: &str, value: &str) -> crate::Result<()> {
+pub fn set_option(editor: &mut Editor, key: &str, value: &str) -> crate::Result<()> {
     let buf = editor.buffer(Active).settings();
     let view = editor.view(Active).settings();
 
@@ -497,6 +497,14 @@ pub fn set_option(editor: &Editor, key: &str, value: &str) -> crate::Result<()> 
             editor.settings().plugin_command_timeout.write(Duration::from_millis(value.parse()?));
         }
         "scroll" | "scr" => view.scroll.write(value.parse()?),
+        "languageservices" | "lsvc" => {
+            let enable = value.parse()?;
+            buf.language_services.write(enable);
+            if enable {
+                let ft = editor.buffer(Active).file_type();
+                editor.spawn_language_services_for_ft(ft)?;
+            }
+        }
         _ => anyhow::bail!("unknown parameter: `{key}`"),
     }
     Ok(())
@@ -557,7 +565,7 @@ pub async fn reload(client: &Client) -> crate::Result<()> {
                 open_flags |= OpenFlags::READONLY;
             }
             if *buf.settings().language_services.read() {
-                open_flags |= OpenFlags::SPAWN_LANGUAGE_SERVICES;
+                open_flags |= OpenFlags::LANGUAGE_SERVICES;
             }
             let fut = editor.open(path, open_flags);
             async {

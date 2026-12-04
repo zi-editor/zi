@@ -210,7 +210,7 @@ impl Editor {
         Ok(())
     }
 
-    pub(super) fn spawn_language_services_for_ft(&mut self, ft: FileType) -> Result<()> {
+    pub(crate) fn spawn_language_services_for_ft(&mut self, ft: FileType) -> Result<()> {
         let Some(config) = self.language_config.languages.get(&ft) else {
             tracing::debug!(%ft, "no language servers configured for file type");
             return Ok(());
@@ -389,8 +389,7 @@ impl Editor {
             .map_err(|()| anyhow::anyhow!("lsp returned non-file uri: {}", location.url))?;
 
         let from = self.current_location();
-        let open_fut =
-            self.open(path, OpenFlags::SPAWN_LANGUAGE_SERVICES | OpenFlags::BACKGROUND)?;
+        let open_fut = self.open(path, OpenFlags::LANGUAGE_SERVICES | OpenFlags::BACKGROUND)?;
         let client = self.client();
         Ok(async move {
             let buf = open_fut.await?;

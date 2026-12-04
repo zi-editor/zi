@@ -87,7 +87,7 @@ async fn lsp_status_running_service() -> zi::Result<()> {
     assert_eq!((*undefined, &json[..]), ("undefined".into(), &[zi::filetype!(json)][..]));
 
     let mut initialized = on_initialized(service_id);
-    cx.open_tmp("abc", zi::OpenFlags::SPAWN_LANGUAGE_SERVICES).await?;
+    cx.open_tmp("abc", zi::OpenFlags::LANGUAGE_SERVICES).await?;
     initialized.recv().await.unwrap();
 
     let state = state(&cx, service_id).await;
@@ -130,7 +130,7 @@ async fn lsp_status_failed_initialize() -> zi::Result<()> {
     })
     .await;
 
-    cx.open_tmp("", zi::OpenFlags::SPAWN_LANGUAGE_SERVICES).await?;
+    cx.open_tmp("", zi::OpenFlags::LANGUAGE_SERVICES).await?;
     let state =
         wait_for_state(&cx, service_id, |state| matches!(state, LanguageServiceState::Failed(_)))
             .await;

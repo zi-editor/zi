@@ -59,7 +59,7 @@ async fn main() -> anyhow::Result<ExitCode> {
     let events = EventStream::new()
         .filter_map(|ev| async { ev.map(|ev| Event::try_from(ev).ok()).transpose() });
 
-    let mut flags = zi::OpenFlags::SPAWN_LANGUAGE_SERVICES;
+    let mut flags = zi::OpenFlags::LANGUAGE_SERVICES;
     if opts.readonly {
         flags.insert(zi::OpenFlags::READONLY);
     }
