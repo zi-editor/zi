@@ -331,7 +331,7 @@ impl Editor {
                         .map(Buffer::id)
                         .collect::<Vec<_>>();
                     for buf in bufs {
-                        editor.dispatch(event::DidOpenBuffer { buf });
+                        editor.did_open_buffer(buf);
                     }
                     editor.dispatch(event::DidInitializeLanguageService { service_id });
 

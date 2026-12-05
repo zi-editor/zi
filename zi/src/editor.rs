@@ -71,7 +71,6 @@ use crate::buffer::{
 };
 use crate::command::{self, Command, CommandKind, Handler, Word};
 use crate::completion::Completion;
-use crate::event::EventHandler;
 use crate::keymap::Keymap;
 use crate::language_service::LanguageServiceInstance;
 use crate::layout::Layer;

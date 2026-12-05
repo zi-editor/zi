@@ -17,6 +17,7 @@ mod definition;
 mod diagnostics;
 mod fake_server;
 mod format;
+mod semantic_tokens;
 mod startup;
 mod status;
 mod sync;

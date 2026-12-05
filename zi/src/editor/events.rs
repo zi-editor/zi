@@ -11,8 +11,6 @@ impl Editor {
     }
 
     fn subscribe_sync_hooks_once() {
-        event::subscribe(Self::lsp_did_open_refresh_semantic_tokens());
-
         event::subscribe_with::<event::DidSaveBuffer>(|editor, event| {
             editor.refresh_semantic_tokens(event.buf);
             HandlerResult::Continue
