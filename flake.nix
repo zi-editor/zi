@@ -485,7 +485,7 @@
             ++ pkgs.lib.optional (pkgs.moonbit-bin ? latest) pkgs.moonbit-bin.latest
             ++ extraPackages;
 
-            ZI_NIX_GRAMMAR_DIR = grammars;
+            ZI_GRAMMAR_DIR = grammars;
             ZI_PLUGIN_TS_NODE_MODULES = "${pluginTsNodeModules}/node_modules";
             # Plugins the nvim tests load into the nvim they compare against.
             ZI_NVIM_PLUGIN_PATH = pkgs.lib.concatStringsSep ":" [
@@ -495,9 +495,6 @@
             ];
             # The parsers those tests load into nvim, the bundle's grammars built for the host.
             ZI_NVIM_PARSER_DIR = nvimParsers;
-            shellHook = ''
-              export ZI_GRAMMAR_DIR="''${ZI_GRAMMAR_DIR:-$ZI_NIX_GRAMMAR_DIR}"
-            '';
           };
 
         ciShell = shell {
