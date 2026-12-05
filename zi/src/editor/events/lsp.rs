@@ -71,12 +71,9 @@ impl Editor {
         })
     }
 
-    pub(super) fn lsp_did_open_refresh_semantic_tokens()
-    -> impl EventHandler<Self, Event = event::DidOpenBuffer> {
-        zi_event::handler::<Editor, event::DidOpenBuffer>(move |editor, event| {
-            editor.refresh_semantic_tokens(event.buf);
-            event::HandlerResult::Continue
-        })
+    pub(in crate::editor) fn did_open_buffer(&mut self, buf: BufferId) {
+        self.dispatch(event::DidOpenBuffer { buf });
+        self.refresh_semantic_tokens(buf);
     }
 
     pub(super) fn refresh_semantic_tokens(&mut self, buf: BufferId) {

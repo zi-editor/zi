@@ -227,7 +227,7 @@ impl Editor {
             self[buf].settings().language_services.write(true);
             self.spawn_language_services_for_ft(ft)?;
         }
-        self.dispatch(event::DidOpenBuffer { buf });
+        self.did_open_buffer(buf);
         Ok(())
     }
 
@@ -268,7 +268,7 @@ impl Editor {
         if *self[buf].settings().language_services.read() {
             self.spawn_language_services_for_ft(ft)?;
             // Services that are already running learn of the buffer from this.
-            self.dispatch(event::DidOpenBuffer { buf });
+            self.did_open_buffer(buf);
         }
         Ok(())
     }
