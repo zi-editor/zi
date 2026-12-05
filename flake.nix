@@ -75,6 +75,12 @@
           };
 
         wasmTreeSitter = pkgs.pkgsCross.wasm32-wasip1.tree-sitter;
+        # The cross package set's build tools come from a separate bootstrap that the binary
+        # cache doesn't have, so grammars that run `tree-sitter generate` would build nodejs
+        # from source. They only run at build time: use the host's.
+        wasmBuildGrammar = wasmTreeSitter.buildGrammar.override {
+          inherit (pkgs) nodejs tree-sitter jq;
+        };
 
         nixGrammarArgs = {
           language = "nix";
@@ -86,9 +92,10 @@
             hash = "sha256:1aaq5yv1s8qq3abm0jm884hi4k6n2w0nzd1j3wizv1x1xk6qzlsl";
           };
         };
-        nixGrammar = wasmTreeSitter.buildGrammar nixGrammarArgs;
+        nixGrammar = wasmBuildGrammar nixGrammarArgs;
 
-        parserFor = name: wasmTreeSitter.builtGrammars."tree-sitter-${name}";
+        parserFor =
+          name: pkgs.lib.makeOverridable wasmBuildGrammar wasmTreeSitter.grammars."tree-sitter-${name}";
 
         compiledGrammar =
           {
@@ -121,7 +128,7 @@
             hash = "sha256-Ll923NtSul0fG0z80RmceL52fHVI9fG3YeOp9BPw9XI=";
           };
         };
-        perl = wasmTreeSitter.buildGrammar perlArgs;
+        perl = wasmBuildGrammar perlArgs;
 
         perlHighlights = pkgs.runCommand "zi-perl-highlights.scm" { } ''
           substitute ${perl.src}/queries/highlights.scm "$out" --replace-fail '#lua-match?' '#match?'
