@@ -44,11 +44,11 @@ pub(super) fn load_component(engine: &Engine, path: &Path) -> anyhow::Result<(Co
 }
 
 fn cache_path(engine: &Engine, wasm: &[u8]) -> PathBuf {
-    let digest = Sha256::digest(wasm);
+    let digest = hex::encode(Sha256::digest(wasm));
     let mut hasher = DefaultHasher::new();
     engine.precompile_compatibility_hash().hash(&mut hasher);
     let engine_hash = hasher.finish();
-    dirs::cache().join("plugins").join(format!("{digest:x}-{engine_hash:016x}.cwasm"))
+    dirs::cache().join("plugins").join(format!("{digest}-{engine_hash:016x}.cwasm"))
 }
 
 fn read_cache(engine: &Engine, cache_path: &Path) -> wasmtime::Result<Option<Component>> {

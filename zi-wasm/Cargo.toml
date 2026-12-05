@@ -21,6 +21,7 @@ streaming-iterator = { workspace = true }
 tokio = { workspace = true, features = ["sync", "io-std", "time"] }
 tokio-stream = { workspace = true, features = ["fs"] }
 sha2 = { workspace = true }
+hex = { workspace = true }
 tempfile = { workspace = true }
 
 [lints]

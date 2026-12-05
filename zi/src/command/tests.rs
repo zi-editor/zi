@@ -55,8 +55,8 @@ fn parse_command() {
                 set x y
             "]],
         ),
-        (":extra colon", expect![[r#"found ":""#]]),
-        (" \n", expect![[r#"found "\n""#]]),
+        (":extra colon", expect!["found ':' expected something else, identifier, or digit"]),
+        (" \n", expect![[r"found '\n' expected something else, identifier, or digit"]]),
     ] {
         match src.parse::<Command>() {
             Ok(cmd) => expect.assert_debug_eq(&cmd),

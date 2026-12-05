@@ -58,7 +58,7 @@ error: expected `=`
 64 | #[relation(key)]
    |               ^
 
-error: expected one of: `for`, parentheses, `fn`, `unsafe`, `extern`, identifier, `::`, `<`, `dyn`, square brackets, `*`, `&`, `!`, `impl`, `_`, lifetime
+error: expected one of: `for`, parentheses, `unsafe`, `fn`, `extern`, identifier, `::`, `<`, `dyn`, square brackets, `*`, `&`, `!`, `impl`, `_`, lifetime
   --> tests/ui/relation_errors.rs:70:18
    |
 70 | #[relation(key = 1)]

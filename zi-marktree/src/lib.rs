@@ -11,7 +11,7 @@ use std::ops::{Add, Range, RangeBounds};
 use std::{fmt, iter};
 
 use crop::tree::{Arc, BalancedLeaf, Lnode, Node, Tree};
-use smallvec::{SmallVec, smallvec};
+use smallvec::SmallVec;
 use stdx::range::RangeExt;
 use tinyset::SetU64;
 
@@ -426,13 +426,16 @@ impl<const N: usize, Id: MarkTreeId> MarkTree<Id, N> {
         }
 
         let at = mark.at;
-        self.replace(at..at, Replacement::Keys(smallvec![Key::new(raw, mark.start_flags)]));
+        self.replace(at..at, Replacement::Keys(SmallVec::from([Key::new(raw, mark.start_flags)])));
         assert_eq!(self.len(), n, "first insertion should not change the length of the tree");
 
         if mark.start_flags.contains(Flags::RANGE) {
             assert!(mark.end_flags.contains(Flags::RANGE | Flags::END));
             let at = at + mark.width;
-            self.replace(at..at, Replacement::Keys(smallvec![Key::new(raw, mark.end_flags)]));
+            self.replace(
+                at..at,
+                Replacement::Keys(SmallVec::from([Key::new(raw, mark.end_flags)])),
+            );
             assert_eq!(self.len(), n, "second insertion should not change the length of the tree");
         }
 

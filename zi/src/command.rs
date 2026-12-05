@@ -6,8 +6,11 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use chumsky::Parser;
+use chumsky::error::Rich;
+use chumsky::extra;
 use chumsky::primitive::end;
-use chumsky::text::{digits, ident, newline, whitespace};
+use chumsky::text::ascii::ident;
+use chumsky::text::{digits, newline, whitespace};
 use futures_core::future::BoxFuture;
 use futures_util::{FutureExt, future};
 use smol_str::SmolStr;
@@ -58,14 +61,7 @@ impl FromStr for Commands {
     type Err = anyhow::Error;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        commands().then_ignore(end()).parse(s).map_err(|errs| {
-            use std::fmt::Write;
-            let mut msg = String::new();
-            for err in errs {
-                write!(msg, "{err}").unwrap();
-            }
-            anyhow::anyhow!("{msg}")
-        })
+        commands().then_ignore(end()).parse(s).into_result().map_err(parse_error)
     }
 }
 
@@ -108,14 +104,12 @@ impl FromStr for Command {
     type Err = anyhow::Error;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        command().then_ignore(whitespace()).then_ignore(end()).parse(s).map_err(|errs| {
-            use std::fmt::Write;
-            let mut msg = String::new();
-            for err in errs {
-                write!(msg, "{err}").unwrap();
-            }
-            anyhow::anyhow!("{msg}")
-        })
+        command()
+            .then_ignore(whitespace())
+            .then_ignore(end())
+            .parse(s)
+            .into_result()
+            .map_err(parse_error)
     }
 }
 
@@ -127,28 +121,40 @@ impl TryFrom<&str> for Command {
     }
 }
 
-fn commands() -> impl Parser<char, Commands, Error = chumsky::error::Simple<char>> {
+type Extra<'src> = extra::Err<Rich<'src, char>>;
+
+fn parse_error(errs: Vec<Rich<'_, char>>) -> anyhow::Error {
+    let msg = errs
+        .into_iter()
+        .map(|err| err.map_token(char::escape_debug).to_string())
+        .collect::<String>();
+    anyhow::anyhow!("{msg}")
+}
+
+fn commands<'src>() -> impl Parser<'src, &'src str, Commands, Extra<'src>> {
     use chumsky::prelude::*;
 
     command()
         .separated_by(just(';').ignored().or(newline()))
         .allow_trailing()
+        .collect::<Vec<_>>()
         .map(|commands| Commands(commands.into_boxed_slice()))
 }
 
-fn command() -> impl Parser<char, Command, Error = chumsky::error::Simple<char>> {
+fn command<'src>() -> impl Parser<'src, &'src str, Command, Extra<'src>> {
     command_kind().map(|kind| Command { range: None, kind })
 }
 
-fn command_kind() -> impl Parser<char, CommandKind, Error = chumsky::error::Simple<char>> {
+fn command_kind<'src>() -> impl Parser<'src, &'src str, CommandKind, Extra<'src>> {
     use chumsky::prelude::*;
 
     ident()
-        .or(digits(10))
-        .separated_by(filter(|&c: &char| c.is_whitespace() && c != '\n').ignored().repeated())
+        .or(digits(10).to_slice())
+        .separated_by(any().filter(|&c: &char| c.is_whitespace() && c != '\n').repeated())
         .at_least(1)
         .allow_leading()
         .allow_trailing()
+        .collect::<Vec<_>>()
         .then(just('!').or_not())
         .map(|(words, bang)| {
             let mut words = words.into_iter().map(|s| Word::try_from(s).unwrap());
