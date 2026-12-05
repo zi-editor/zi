@@ -276,10 +276,10 @@
           })
           (grammar {
             name = "go";
-            version = "v0.25.0";
-            wasmHash = "sha256-lQRXPzUrIL5/LxkRdU1xBiKu3BWv/xbV7Y+1ZFaBruc=";
+            version = "v0.23.4";
+            wasmHash = "sha256-bfyOrNrQpU0MrQ2IiFG9Gc3RTYJYLxEPiIu/b55eLWQ=";
             highlightsHash = "sha256-gRgsmGVH66f6YxboLf1iH7E7j8ie+shUMq7lGkjtCJY=";
-            srcHash = "sha256-y7bTET8ypPczPnMVlCaiZuswcA7vFrDOc2jlbfVk5Sk=";
+            srcHash = "sha256-LxhFxOzYfRwj0ENFTgqmf3YFIUifOuow0ex/XJOLKHo=";
           })
           (grammar {
             name = "json";
