@@ -112,13 +112,13 @@
 
         perlArgs = {
           language = "perl";
-          version = "2.0.6";
+          version = "2.1.2";
           generate = true;
           src = pkgs.fetchFromGitHub {
             owner = "tree-sitter-perl";
             repo = "tree-sitter-perl";
-            rev = "5e30b919b86ea7dfbf8525537e1523af235e140d";
-            hash = "sha256:0njvkh38gm33n5kyiq7csjpvfr1n0vzpfyj7qg8ihjvlnykah4pz";
+            rev = "v2.1.2";
+            hash = "sha256-Ll923NtSul0fG0z80RmceL52fHVI9fG3YeOp9BPw9XI=";
           };
         };
         perl = wasmTreeSitter.buildGrammar perlArgs;
@@ -180,10 +180,10 @@
 
         cGrammar = grammar {
           name = "c";
-          version = "v0.23.5";
-          wasmHash = "sha256-bnLkYg9yn2cbMn8E2G5CRWRGg58J4Z4ubEcHj2gwz/I=";
+          version = "v0.24.2";
+          wasmHash = "sha256-g+jXkCudf4x8XNS9mstcfrX69CwJ+FVGsYOWTTtfSPk=";
           highlightsHash = "sha256-M3jYVN2mlbKygrlGgkdSTtQnHvdK9pEDPS42iDN5QJw=";
-          srcHash = "sha256-6sebiNg9P/B/5HrbGO7bl3GHVMfVUepetJuszEeTh+8=";
+          srcHash = "sha256-Juuf57GQI7OAP6O03KtSzyKJAoXtGKjyYJ+sTM1A4mU=";
         };
 
         commonGrammars = [
@@ -269,10 +269,10 @@
           })
           (grammar {
             name = "go";
-            version = "v0.23.4";
-            wasmHash = "sha256-bfyOrNrQpU0MrQ2IiFG9Gc3RTYJYLxEPiIu/b55eLWQ=";
+            version = "v0.25.0";
+            wasmHash = "sha256-lQRXPzUrIL5/LxkRdU1xBiKu3BWv/xbV7Y+1ZFaBruc=";
             highlightsHash = "sha256-gRgsmGVH66f6YxboLf1iH7E7j8ie+shUMq7lGkjtCJY=";
-            srcHash = "sha256-LxhFxOzYfRwj0ENFTgqmf3YFIUifOuow0ex/XJOLKHo=";
+            srcHash = "sha256-y7bTET8ypPczPnMVlCaiZuswcA7vFrDOc2jlbfVk5Sk=";
           })
           (grammar {
             name = "json";
@@ -337,10 +337,10 @@
           (grammar {
             name = "markdown";
             owner = "tree-sitter-grammars";
-            version = "v0.5.3";
-            wasmHash = "sha256-3Z/BKsKATXx9p4fkd0Elsy5Ps8JE5ecDGnfLfdgDYCA=";
+            version = "v0.5.4";
+            wasmHash = "sha256-FhgNu2b0DctUD8dgdfNfUotmhrfI2wqqyztV0aEJjyY=";
             highlightsHash = "sha256-LrBudmzNZy1JWZ0U85jwf09ffyIIJimT082SB8EHji8=";
-            srcHash = "sha256-WUVN7+lzDI+VC5PuJjhHiS4JpVr1x0Ic30i2tVrI6W8=";
+            srcHash = "sha256-8T5EiN8t6nMaKndAxff1hl2DIAhTQY/58oavD9ZrJ5c=";
             location = "tree-sitter-markdown";
             highlightsPath = "tree-sitter-markdown/queries/highlights.scm";
           })
