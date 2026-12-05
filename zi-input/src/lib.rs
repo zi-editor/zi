@@ -1,7 +1,9 @@
 use std::fmt;
 use std::str::FromStr;
 
-use chumsky::Parser;
+use chumsky::error::Rich;
+use chumsky::extra;
+use chumsky::{IterParser, Parser};
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "arbitrary", derive(arbitrary::Arbitrary))]
@@ -208,10 +210,10 @@ impl serde::Serialize for KeyEvent {
 }
 
 impl FromStr for KeyEvent {
-    type Err = Vec<chumsky::error::Simple<char>>;
+    type Err = Vec<Rich<'static, char>>;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        key_event().then_ignore(chumsky::primitive::end()).parse(s)
+        key_event().then_ignore(chumsky::primitive::end()).parse(s).into_result().map_err(owned)
     }
 }
 
@@ -302,7 +304,7 @@ impl IntoIterator for KeySequence {
 }
 
 impl TryFrom<&str> for KeySequence {
-    type Error = Vec<chumsky::error::Simple<char>>;
+    type Error = Vec<Rich<'static, char>>;
 
     fn try_from(s: &str) -> Result<Self, Self::Error> {
         s.parse()
@@ -319,15 +321,18 @@ impl fmt::Display for KeySequence {
 }
 
 impl FromStr for KeySequence {
-    type Err = Vec<chumsky::error::Simple<char>>;
+    type Err = Vec<Rich<'static, char>>;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         key_event()
             .repeated()
             .at_least(1)
+            .collect::<Vec<_>>()
             .then_ignore(chumsky::primitive::end())
             .parse(s)
+            .into_result()
             .map(|x| KeySequence(x.into_boxed_slice()))
+            .map_err(owned)
     }
 }
 
@@ -352,24 +357,24 @@ impl serde::Serialize for KeySequence {
     }
 }
 
-fn key_event() -> impl Parser<char, KeyEvent, Error = chumsky::error::Simple<char>> {
+fn owned(errs: Vec<Rich<'_, char>>) -> Vec<Rich<'static, char>> {
+    errs.into_iter().map(Rich::into_owned).collect()
+}
+
+type Extra<'src> = extra::Err<Rich<'src, char>>;
+
+fn key_event<'src>() -> impl Parser<'src, &'src str, KeyEvent, Extra<'src>> + Clone {
     use chumsky::prelude::*;
-    use chumsky::text::ident;
+    use chumsky::text::ascii::ident;
 
     // case insensitive variant of `keyword`
-    fn kw(
-        keyword: &'static str,
-    ) -> impl Parser<char, (), Error = chumsky::error::Simple<char>> + Copy {
+    fn kw<'src>(keyword: &'static str) -> impl Parser<'src, &'src str, (), Extra<'src>> + Clone {
         ident()
-            .try_map(move |s: String, span| {
+            .try_map(move |s: &str, span| {
                 if s.eq_ignore_ascii_case(keyword) {
                     Ok(())
                 } else {
-                    Err(chumsky::error::Simple::expected_input_found(
-                        span,
-                        keyword.to_string().chars().map(Some),
-                        s[..].chars().next(),
-                    ))
+                    Err(Rich::custom(span, format!("expected `{keyword}`, found `{s}`")))
                 }
             })
             .ignored()
@@ -396,8 +401,9 @@ fn key_event() -> impl Parser<char, KeyEvent, Error = chumsky::error::Simple<cha
         kw(keys::GREATER_THAN).to(KeyCode::Char('>')),
     ));
 
-    let key =
-        filter(|c: &char| c.is_ascii_alphanumeric() || c.is_ascii_punctuation()).map(KeyCode::Char);
+    let key = any()
+        .filter(|c: &char| c.is_ascii_alphanumeric() || c.is_ascii_punctuation())
+        .map(KeyCode::Char);
 
     let modifier = choice((
         kw("c").to(KeyModifiers::CONTROL),
@@ -409,10 +415,11 @@ fn key_event() -> impl Parser<char, KeyEvent, Error = chumsky::error::Simple<cha
         .then_ignore(just("-"))
         .repeated()
         .at_least(1)
+        .collect::<Vec<_>>()
         .map(|x| x.into_iter().fold(KeyModifiers::empty(), |a, b| a | b));
 
     let modified_key = modifiers
-        .then(choice((special_key, key)))
+        .then(choice((special_key.clone(), key)))
         .map(|(modifiers, code)| KeyEvent::new(code, modifiers))
         .delimited_by(just("<"), just(">"));
 
