@@ -114,6 +114,17 @@ impl Db {
     }
 
     #[inline]
+    pub(crate) fn buffer_as<B: 'static>(&self, buf: BufferId) -> &B {
+        self.buffers[buf].buffer.as_any().downcast_ref::<B>().expect("buffer downcast failed")
+    }
+
+    #[inline]
+    pub(crate) fn buffer_as_mut<B: 'static>(&mut self, buf: BufferId) -> &mut B {
+        let buf = self.buffer_mut(buf).as_any_mut(Internal(()));
+        buf.downcast_mut::<B>().expect("buffer downcast failed")
+    }
+
+    #[inline]
     pub(crate) fn buffer_mut(&mut self, buf: BufferId) -> &mut crate::buffer::Buffer {
         self.buffers.get_mut(buf).expect("bad buffer id").buffer
     }

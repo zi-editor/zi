@@ -6,6 +6,7 @@ mod cursor;
 mod dot;
 mod edit;
 mod event;
+mod explorer;
 mod indent;
 mod input;
 mod lifecycle;
