@@ -16,6 +16,7 @@ use zi_core::{BufferId, ByteCol, DisplayCol, Line};
 use zi_text::{AnyText, Delta, Deltas, Text as _, TextSlice as _};
 
 pub use self::explorer::ExplorerBuffer;
+pub(crate) use self::explorer::Listing;
 pub use self::inspector::InspectorBuffer;
 use self::mark::Marks;
 pub use self::mark::{Mark, MarkBuilder, MarkId};

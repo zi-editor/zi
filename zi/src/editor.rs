@@ -36,12 +36,12 @@ use std::collections::{BTreeMap, HashMap};
 use std::ops::{self, Index, IndexMut};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
-use std::{cmp, fmt, io};
+use std::{fmt, io};
 
 use anyhow::bail;
 use arboard::Clipboard;
 use ignore::WalkState;
-use stdx::path::{PathExt, Relative};
+use stdx::path::PathExt;
 use tokio::sync::Notify;
 use ustr::Ustr;
 use zi_core::{PointRange, Size};
@@ -67,7 +67,8 @@ use self::search::SearchState;
 use self::state::State;
 use crate::buffer::picker::{BufferPicker, BufferPickerEntry, DynamicHandler, Picker};
 use crate::buffer::{
-    self as buffer, Buffer, ExplorerBuffer, Injector, PickerBuffer, SnapshotFlags, TextBuffer,
+    self as buffer, Buffer, ExplorerBuffer, Injector, Listing, PickerBuffer, SnapshotFlags,
+    TextBuffer,
 };
 use crate::command::{self, Command, CommandKind, Handler, Word};
 use crate::completion::Completion;

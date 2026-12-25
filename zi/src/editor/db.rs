@@ -7,7 +7,7 @@ use rel::Relation;
 
 use crate::editor::Selector;
 use crate::private::Internal;
-use crate::view::ViewGroup;
+use crate::view::{BufferViewState, ViewGroup};
 use crate::{BufferId, Editor, Namespace, ViewGroupId, ViewId};
 
 #[derive(Default, rel::Database)]
@@ -15,6 +15,7 @@ pub(crate) struct Db {
     pub(crate) buffers: Relation<Buffer>,
     pub(crate) views: Relation<View>,
     pub(crate) view_groups: Relation<ViewGroup>,
+    pub(crate) buffer_views: Relation<BufferView>,
     pub(crate) namespaces: Relation<Namespace>,
 }
 
@@ -73,6 +74,18 @@ impl Deref for View {
     }
 }
 
+/// The state of a buffer that a view showed before, for when it shows it again.
+/// The state of the buffer a view is showing is in the view, so that pair has no row.
+#[derive(Debug, Relation)]
+#[index(unique, columns(view, buf))]
+pub(crate) struct BufferView {
+    #[references(View, on_delete = cascade)]
+    view: ViewId,
+    #[references(Buffer, on_delete = cascade)]
+    buf: BufferId,
+    state: BufferViewState,
+}
+
 impl Db {
     #[inline]
     pub(crate) fn view_and_buffer(&self, view: ViewId) -> (&View, &crate::buffer::Buffer) {
@@ -98,6 +111,17 @@ impl Db {
         let (view, buf) = self.view_and_buffer_mut(view);
         let buf = buf.as_any_mut(Internal(())).downcast_mut::<B>().expect("buffer downcast failed");
         (view, buf)
+    }
+
+    #[inline]
+    pub(crate) fn buffer_as<B: 'static>(&self, buf: BufferId) -> &B {
+        self.buffers[buf].buffer.as_any().downcast_ref::<B>().expect("buffer downcast failed")
+    }
+
+    #[inline]
+    pub(crate) fn buffer_as_mut<B: 'static>(&mut self, buf: BufferId) -> &mut B {
+        let buf = self.buffer_mut(buf).as_any_mut(Internal(()));
+        buf.downcast_mut::<B>().expect("buffer downcast failed")
     }
 
     #[inline]
@@ -127,11 +151,33 @@ impl Db {
             .expect("bad buffer or view group id")
     }
 
-    /// Show a different buffer in a view, starting from the top.
+    /// Show a different buffer in a view, in the state the view left it or else from the top.
+    /// The buffer may have changed since, so the state can be out of bounds.
     pub(crate) fn set_buffer(&mut self, view: ViewId, buf: BufferId) {
-        if self.views[view].buffer() != buf {
-            rel::Database::set(self, view, self::view::buf, buf).expect("bad buffer id");
-            self.view_mut(view).reset_position();
+        let prev = self.views[view].buffer();
+        if prev == buf {
+            return;
+        }
+
+        let left = self.buffer_views.by_view_and_buf(&view, &buf).map(|row| (row.id(), row.state));
+        let state = left.map_or_else(BufferViewState::default, |(id, state)| {
+            rel::Database::delete(self, id).expect("the row was just found");
+            state
+        });
+
+        rel::Database::set(self, view, self::view::buf, buf).expect("bad buffer id");
+        let state = self.view_mut(view).replace_state(state);
+        rel::Database::insert(self, BufferView { view, buf: prev, state })
+            .expect("a view has no row for the buffer it shows");
+    }
+
+    /// Give `to` the state of every buffer that `from` showed before.
+    pub(crate) fn copy_buffer_views(&mut self, from: ViewId, to: ViewId) {
+        let left =
+            self.buffer_views.by_view(&from).map(|row| (row.buf, row.state)).collect::<Vec<_>>();
+        for (buf, state) in left {
+            rel::Database::insert(self, BufferView { view: to, buf, state })
+                .expect("`to` is a new view");
         }
     }
 

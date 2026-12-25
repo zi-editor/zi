@@ -17,64 +17,72 @@ impl Editor {
         inner(self, view, path.as_ref());
 
         fn inner(editor: &mut Editor, view: ViewId, path: &Path) {
-            let mut injector = None;
-            let buf = editor.db.insert_buffer(|id| {
-                let (explorer, inj) = ExplorerBuffer::new(
-                    id,
-                    path.to_path_buf(),
-                    nucleo::Config::DEFAULT.match_paths(),
-                    request_redraw,
-                    |editor, path: Relative| {
-                        let path = path.into_inner();
-                        if path.is_dir() {
-                            editor.open_file_explorer(path);
-                        } else {
-                            match editor.open(path, OpenFlags::LANGUAGE_SERVICES) {
-                                Ok(fut) => editor.spawn("explorer open", async move {
-                                    let _ = fut.await?;
-                                    Ok(())
-                                }),
-                                Err(err) => editor.set_error(err),
-                            }
-                        }
-                    },
-                );
-                injector = Some(inj);
-                Buffer::new(explorer)
+            // A directory has one explorer, however its path is written.
+            let dir = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+            let buf = editor.explorer_of(&dir).unwrap_or_else(|| {
+                editor.db.insert_buffer(|id| Buffer::new(ExplorerBuffer::new(id, dir.clone())))
             });
 
-            let injector = injector.unwrap();
             editor.set_buffer(view, buf);
             if view == editor.tree().active() {
                 editor.set_mode(Mode::Normal);
             }
 
-            // Cannot use parallel iterator as it doesn't sort.
-            let walk = ignore::WalkBuilder::new(path)
-                .max_depth(Some(1))
-                .hidden(false)
-                .ignore(false)
-                .sort_by_file_path(|a, b| {
-                    if a.is_dir() && !b.is_dir() {
-                        cmp::Ordering::Less
-                    } else if !a.is_dir() && b.is_dir() {
-                        cmp::Ordering::Greater
-                    } else {
-                        a.cmp(b)
-                    }
-                })
-                .build();
+            // An explorer that was open before shows its old listing until this is done.
+            editor.callback(
+                "list directory",
+                async move { Ok(tokio::task::spawn_blocking(move || Listing::read(&dir)).await?) },
+                move |editor, listing| {
+                    editor.set_explorer_listing(buf, listing);
+                    Ok(())
+                },
+            );
+        }
+    }
 
-            let path = path.to_path_buf();
-            pool().spawn(move || {
-                let _ = injector.push(PathBuf::from("..").display_relative_to(&path));
-                for entry in walk {
-                    let Ok(entry) = entry else { continue };
-                    if let Err(()) = injector.push(entry.into_path().display_relative_to(&path)) {
-                        break;
-                    }
-                }
-            });
+    fn explorer_of(&self, dir: &Path) -> Option<BufferId> {
+        self.buffers()
+            .find(|buf| {
+                buf.as_any().downcast_ref::<ExplorerBuffer>().is_some_and(|e| e.dir() == dir)
+            })
+            .map(Buffer::id)
+    }
+
+    /// Show a new listing, keeping each view's cursor on the entry it was on.
+    fn set_explorer_listing(&mut self, buf: BufferId, listing: Listing) {
+        if !self.has_buffer(buf) {
+            return;
+        }
+
+        let explorer = self.db.buffer_as::<ExplorerBuffer>(buf);
+        let entries = self
+            .views_into_buf(buf)
+            .map(|view| (view, explorer.entry(self.cursor(view).line()).map(Path::to_path_buf)))
+            .collect::<Vec<_>>();
+
+        self.db.buffer_as_mut::<ExplorerBuffer>(buf).set_listing(listing);
+
+        for (view, entry) in entries {
+            let explorer = self.db.buffer_as::<ExplorerBuffer>(buf);
+            let cursor = self.cursor(view);
+            let line =
+                entry.and_then(|entry| explorer.line_of(&entry)).unwrap_or_else(|| cursor.line());
+            self.set_cursor(view, Point::new(line, cursor.byte_col()));
+        }
+    }
+
+    pub(crate) fn open_explorer_entry(&mut self, path: PathBuf) {
+        if path.is_dir() {
+            self.open_file_explorer(path);
+            return;
+        }
+
+        match self.open(path, OpenFlags::LANGUAGE_SERVICES) {
+            Ok(fut) => self.spawn("explorer open", async move {
+                let _ = fut.await?;
+                Ok(())
+            }),
+            Err(err) => self.set_error(err),
         }
     }
 

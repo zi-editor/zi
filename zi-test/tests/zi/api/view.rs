@@ -165,3 +165,94 @@ async fn test_directional_focus() {
     .await;
     cx.cleanup().await;
 }
+
+fn lines(n: usize) -> String {
+    (0..n).map(|i| format!("line {i}")).collect::<Vec<_>>().join("\n") + "\n"
+}
+
+#[tokio::test]
+async fn view_remembers_its_place_in_each_buffer() {
+    let cx = new("").await;
+    cx.with(|editor| {
+        let a = editor.create_buffer("a", &lines(100), Default::default());
+        let b = editor.create_buffer("b", &lines(100), Default::default());
+
+        editor.set_buffer(zi::Active, a);
+        editor.scroll_by(zi::Active, Down, 40);
+        editor.set_cursor(zi::Active, (43, 2));
+        assert_eq!(editor.view(zi::Active).offset(), (40, 0));
+
+        editor.set_buffer(zi::Active, b);
+        assert_eq!(editor.cursor(zi::Active), (0, 0), "b hasn't been in this view");
+        assert_eq!(editor.view(zi::Active).offset(), (0, 0));
+        editor.set_cursor(zi::Active, (7, 1));
+
+        for _ in 0..2 {
+            editor.set_buffer(zi::Active, a);
+            assert_eq!(editor.cursor(zi::Active), (43, 2));
+            assert_eq!(editor.view(zi::Active).offset(), (40, 0));
+
+            editor.set_buffer(zi::Active, b);
+            assert_eq!(editor.cursor(zi::Active), (7, 1));
+        }
+    })
+    .await;
+    cx.cleanup().await;
+}
+
+#[tokio::test]
+async fn views_remember_their_own_places() {
+    let cx = new("").await;
+    cx.with(|editor| {
+        let a = editor.create_buffer("a", &lines(100), Default::default());
+        let b = editor.create_buffer("b", &lines(100), Default::default());
+
+        editor.set_buffer(zi::Active, a);
+        editor.set_cursor(zi::Active, (10, 0));
+        editor.set_buffer(zi::Active, b);
+
+        let left = editor.view(zi::Active).id();
+        let right = editor.split(left, Right, Fill(1));
+        editor.set_buffer(right, a);
+        assert_eq!(editor.cursor(right), (10, 0), "a split knows the places of its original");
+
+        editor.set_cursor(right, (20, 0));
+        editor.set_buffer(right, b);
+        editor.set_buffer(left, a);
+        assert_eq!(editor.cursor(left), (10, 0));
+        editor.set_buffer(right, a);
+        assert_eq!(editor.cursor(right), (20, 0));
+
+        editor.set_buffer(left, b);
+        editor.close_view(left);
+        assert_eq!(editor.cursor(right), (20, 0));
+    })
+    .await;
+    cx.cleanup().await;
+}
+
+#[tokio::test]
+async fn remembered_place_stays_in_bounds() {
+    let cx = new("").await;
+    cx.with(|editor| {
+        let long = format!("{}{}\n", lines(99), "x".repeat(200));
+        let a = editor.create_buffer("a", &long, Default::default());
+        let b = editor.create_buffer("b", "", Default::default());
+
+        editor.set_buffer(zi::Active, a);
+        editor.set_cursor(zi::Active, (99, 150));
+        editor.scroll_by(zi::Active, Right, 100);
+        assert_eq!(editor.view(zi::Active).offset().col, zi::DisplayCol::new(100));
+        editor.set_buffer(zi::Active, b);
+
+        let len = editor.text(a).len_bytes();
+        editor.edit(a, &zi::Deltas::new([zi::Delta::new(0..len, "abc\ndef\n")])).unwrap();
+
+        editor.set_buffer(zi::Active, a);
+        assert_eq!(editor.cursor(zi::Active), (1, 2));
+        editor.cursor_viewport_coords();
+    })
+    .await;
+    cx.render().await;
+    cx.cleanup().await;
+}
