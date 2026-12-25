@@ -71,11 +71,8 @@ impl Selector<BufferId> for ViewId {
 #[derive(Debug, Clone)]
 pub struct View {
     id: ViewId,
-    /// The offset of the view in the buffer.
-    /// i.e. this changes on scroll.
-    offset: Offset,
-    /// The cursor position in the buffer
-    cursor: Cursor,
+    /// The state of the buffer the view is showing.
+    state: BufferViewState,
     jumps: JumpList<Location>,
     settings: Settings,
 
@@ -119,12 +116,23 @@ impl ViewGroup {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct Cursor {
     point: Point,
     // When we move the cursor down we may go to a shorter line, virtual column stores the column
     // that the cursor should really be at, but can't be because the line is too short.
     target_col: DisplayCol,
+}
+
+/// The state of a buffer in a view. The view holds it while it shows the buffer, and a
+/// [`crate::editor::db::BufferView`] row holds it once the view has moved on to another.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct BufferViewState {
+    /// The offset of the view in the buffer.
+    /// i.e. this changes on scroll.
+    offset: Offset,
+    /// The cursor position in the buffer
+    cursor: Cursor,
 }
 
 impl View {
@@ -140,22 +148,35 @@ impl View {
 
     #[inline]
     pub fn cursor(&self) -> Point {
-        self.cursor.point
+        self.state.cursor.point
     }
 
     pub(crate) fn target_col(&self) -> DisplayCol {
-        self.cursor.target_col
+        self.state.cursor.target_col
     }
 
     pub(crate) fn set_target_col(&mut self, col: DisplayCol) {
-        self.cursor.target_col = col;
+        self.state.cursor.target_col = col;
     }
 
-    /// Move the cursor and scroll back to the start, for when the view's buffer changes.
+    /// Swap in the state of another buffer, for when the view's buffer changes.
     #[inline]
-    pub(crate) fn reset_position(&mut self) {
-        self.cursor = Cursor::default();
-        self.offset = Offset::default();
+    pub(crate) fn replace_state(&mut self, state: BufferViewState) -> BufferViewState {
+        std::mem::replace(&mut self.state, state)
+    }
+
+    /// Whether the cursor and scroll are at the start, which is in bounds of any buffer.
+    #[inline]
+    pub(crate) fn is_at_start(&self) -> bool {
+        self.state == BufferViewState::default()
+    }
+
+    /// Bring the cursor and scroll back in bounds, as the buffer and the view's size may have
+    /// changed since the view last showed the buffer.
+    pub(crate) fn clamp_state(&mut self, mode: Mode, size: impl Into<Size>, buf: &Buffer) {
+        let flags = SetCursorFlags::NO_FORCE_UPDATE_TARGET;
+        let cursor = self.set_cursor_linewise(mode, size, buf, self.cursor(), flags);
+        self.state.offset.col = self.state.offset.col.min(buf.display_col(cursor));
     }
 
     pub(crate) fn align(&mut self, size: impl Into<Size>, alignment: VerticalAlignment) {
@@ -170,7 +191,7 @@ impl View {
             }
         };
 
-        self.offset = Offset::new(line, DisplayCol::default());
+        self.state.offset = Offset::new(line, DisplayCol::default());
     }
 
     /// Returns the cursor coordinates in the buffer in cells (not characters) relative to the viewport.
@@ -178,20 +199,20 @@ impl View {
     #[inline]
     pub(crate) fn cursor_viewport_coords(&self, buf: &Buffer) -> (u16, u16) {
         assert!(
-            self.offset.line <= self.cursor.point.line(),
+            self.state.offset.line <= self.state.cursor.point.line(),
             "cursor is above the viewport: offset={} cursor={}",
-            self.offset,
-            self.cursor.point,
+            self.state.offset,
+            self.state.cursor.point,
         );
-        let line_idx = self.cursor.point.line();
-        let col = buf.display_col(self.cursor.point);
+        let line_idx = self.state.cursor.point.line();
+        let col = buf.display_col(self.state.cursor.point);
         assert!(
-            self.offset.col <= col,
+            self.state.offset.col <= col,
             "cursor is to the left of the viewport: offset={} col={col:?}",
-            self.offset,
+            self.state.offset,
         );
-        let x = col.cells() - self.offset.col.cells();
-        let y = line_idx - self.offset.line;
+        let x = col.cells() - self.state.offset.col.cells();
+        let y = line_idx - self.state.offset.line;
         (x.try_into().unwrap(), y.try_into().unwrap())
     }
 
@@ -204,7 +225,7 @@ impl View {
         direction: Direction,
         amt: usize,
     ) -> Point {
-        let point = self.cursor.point;
+        let point = self.state.cursor.point;
         let pos = match direction {
             Direction::Left => {
                 let Some(line) = buf.text().line(point.line()) else { return point };
@@ -216,8 +237,8 @@ impl View {
             }
             // Horizontal movements set the target column.
             // Vertical movements try to keep moving to the target column.
-            Direction::Up => self.cursor.point.up(amt),
-            Direction::Down => self.cursor.point.down(amt),
+            Direction::Up => self.state.cursor.point.up(amt),
+            Direction::Down => self.state.cursor.point.down(amt),
         };
 
         let flags = match direction {
@@ -279,17 +300,17 @@ impl View {
         };
         let col = buf.display_col(pos);
 
-        if self.cursor.point != pos && self.cursor.target_col != col
+        if self.state.cursor.point != pos && self.state.cursor.target_col != col
             || !flags.contains(SetCursorFlags::NO_FORCE_UPDATE_TARGET)
         {
-            self.cursor.target_col = col;
+            self.state.cursor.target_col = col;
         }
-        self.cursor.point = pos;
+        self.state.cursor.point = pos;
 
         self.ensure_scroll_in_bounds(size);
         #[cfg(debug_assertions)]
-        std::hint::black_box(text.byte_slice(text.point_to_byte(self.cursor.point)..));
-        self.cursor.point
+        std::hint::black_box(text.byte_slice(text.point_to_byte(self.state.cursor.point)..));
+        self.state.cursor.point
     }
 
     #[inline]
@@ -318,7 +339,7 @@ impl View {
         let line_len = line.len();
 
         let (pos, requested_col) = if flags.contains(SetCursorFlags::FROM_TARGET_COLUMN) {
-            let target_col = self.cursor.target_col;
+            let target_col = self.state.cursor.target_col;
             (Point::new(line_idx, buf.line_byte_col(&line, target_col)), target_col)
         } else {
             let pos = Point::new(line_idx, pos.byte_col());
@@ -367,31 +388,31 @@ impl View {
         let new_cursor =
             new_cursor.with_byte_col(floor_grapheme_boundary(&line, new_cursor.byte_col()));
 
-        if self.cursor.target_col != requested_col && self.cursor.point != new_cursor
+        if self.state.cursor.target_col != requested_col && self.state.cursor.point != new_cursor
             || !flags.contains(SetCursorFlags::NO_FORCE_UPDATE_TARGET)
         {
-            self.cursor.target_col = buf.line_display_col(&line, new_cursor.byte_col());
+            self.state.cursor.target_col = buf.line_display_col(&line, new_cursor.byte_col());
         }
 
-        self.cursor.point = new_cursor;
+        self.state.cursor.point = new_cursor;
 
         // Assert that the cursor is in valid byte position. This will panic if the cursor is in
         // the middle of a code point.
         #[cfg(debug_assertions)]
-        std::hint::black_box(text.byte_slice(text.point_to_byte(self.cursor.point)..));
+        std::hint::black_box(text.byte_slice(text.point_to_byte(self.state.cursor.point)..));
 
         self.ensure_scroll_in_bounds(size);
 
-        self.cursor.point
+        self.state.cursor.point
     }
 
     fn ensure_scroll_in_bounds(&mut self, size: impl Into<Size>) {
         let size = size.into();
         // Scroll the view if the cursor moves out of bounds
-        if self.cursor.point.line() < self.offset.line {
-            self.offset.line = self.cursor.point.line();
-        } else if self.cursor.point.line() >= self.offset.line + size.height as usize {
-            self.offset.line = self.cursor.point.line() - size.height as usize + 1;
+        if self.state.cursor.point.line() < self.state.offset.line {
+            self.state.offset.line = self.state.cursor.point.line();
+        } else if self.state.cursor.point.line() >= self.state.offset.line + size.height as usize {
+            self.state.offset.line = self.state.cursor.point.line() - size.height as usize + 1;
         }
     }
 
@@ -404,16 +425,16 @@ impl View {
         amt: usize,
     ) {
         let size = size.into();
-        let prev = self.offset;
+        let prev = self.state.offset;
         // don't need to bounds check the scroll, moving the cursor handles that
         match direction {
             Direction::Up => {
-                self.offset.line = self.offset.line.saturating_sub(amt);
-                self.move_cursor(mode, size, buf, direction, prev.line - self.offset.line);
+                self.state.offset.line = self.state.offset.line.saturating_sub(amt);
+                self.move_cursor(mode, size, buf, direction, prev.line - self.state.offset.line);
             }
             Direction::Down => {
-                self.offset.line = self.offset.line.saturating_add(amt);
-                self.move_cursor(mode, size, buf, direction, self.offset.line - prev.line);
+                self.state.offset.line = self.state.offset.line.saturating_add(amt);
+                self.move_cursor(mode, size, buf, direction, self.state.offset.line - prev.line);
             }
             Direction::Left => {
                 let col = DisplayCol::new(prev.col.cells().saturating_sub(amt));
@@ -425,19 +446,19 @@ impl View {
             }
         }
         assert!(
-            self.cursor.point.line() >= self.offset.line
-                && self.cursor.point.line() < self.offset.line + size.height as usize,
+            self.state.cursor.point.line() >= self.state.offset.line
+                && self.state.cursor.point.line() < self.state.offset.line + size.height as usize,
             "cursor is out of bounds: cursor={} offset={} size={size}",
-            self.cursor.point,
-            self.offset,
+            self.state.cursor.point,
+            self.state.offset,
         );
     }
 
     fn scroll_to_col(&mut self, mode: Mode, size: Size, buf: &Buffer, col: DisplayCol) {
-        let prev = self.offset.col;
-        self.offset.col = col;
+        let prev = self.state.offset.col;
+        self.state.offset.col = col;
 
-        let point = self.cursor.point;
+        let point = self.state.cursor.point;
         let line = buf.text().line(point.line()).unwrap_or_else(|| Box::new(""));
         let line = line.to_cow();
         let cursor_col = buf.line_display_col(&line, point.byte_col()).cells();
@@ -454,7 +475,7 @@ impl View {
 
     #[inline]
     pub fn offset(&self) -> Offset {
-        self.offset
+        self.state.offset
     }
 
     pub(crate) fn new(id: ViewId) -> Self {
@@ -462,8 +483,7 @@ impl View {
             id,
             number_width: Cell::new(0),
             settings: Default::default(),
-            cursor: Default::default(),
-            offset: Default::default(),
+            state: Default::default(),
             jumps: Default::default(),
         }
     }
