@@ -158,11 +158,17 @@ impl<X: Text + Clone + Send + 'static> BufferInternal for TextBuffer<X> {
             return Box::new(std::iter::empty());
         };
 
-        Box::new(syntax.highlights(cursor, &self.text, range).flat_map(move |capture| {
+        let (first_line, last_line) = (range.start().line(), range.end().line());
+        let captures = syntax
+            .highlights(cursor, &self.text, range)
+            .take_while(move |capture| capture.node.start_position().row <= last_line);
+
+        Box::new(captures.flat_map(move |capture| {
             let range = capture.node.range();
             let id = self.highlight_map.get(capture.index);
             // Split multi-line highlights into single-line highlights
-            (range.start_point.row..=range.end_point.row).map(move |idx| {
+            let lines = range.start_point.row.max(first_line)..=range.end_point.row.min(last_line);
+            lines.map(move |idx| {
                 let start = if idx == range.start_point.row { range.start_point.column } else { 0 };
                 let end = if idx == range.end_point.row {
                     range.end_point.column

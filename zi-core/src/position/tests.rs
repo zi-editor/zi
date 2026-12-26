@@ -40,6 +40,43 @@ fn range_segments() {
 }
 
 #[test]
+fn flatten_overlapping_ranges() {
+    #[track_caller]
+    fn check<const N: usize, const M: usize>(
+        ranges: [(&str, &str); N],
+        expected: [(&str, &str); M],
+    ) {
+        let parse = |(range, style): (&str, &str)| (r(range), style.parse::<Style>().unwrap());
+        assert_eq!(flatten_ranges(ranges.map(parse)), expected.map(parse));
+    }
+
+    check([], []);
+    check([("1:1..1:1", "fg=#000001")], []);
+    // the same range: the later one wins
+    check([("1:1..1:5", "fg=#000001"), ("1:1..1:5", "fg=#000002")], [("1:1..1:5", "fg=#000002")]);
+    // nested, with the outer range showing on both sides
+    check(
+        [("1:1..1:9", "fg=#000001"), ("1:3..1:5", "fg=#000002")],
+        [("1:1..1:3", "fg=#000001"), ("1:3..1:5", "fg=#000002"), ("1:5..1:9", "fg=#000001")],
+    );
+    // a later outer range covers an earlier inner one
+    check(
+        [("1:3..1:5", "fg=#000002"), ("1:1..1:9", "fg=#000001")],
+        [("1:1..1:3", "fg=#000001"), ("1:3..1:5", "fg=#000001"), ("1:5..1:9", "fg=#000001")],
+    );
+    // disjoint ranges on several lines, given out of order
+    check(
+        [("2:0..2:4", "fg=#000001"), ("1:3..1:5", "fg=#000002"), ("2:1..2:2", "fg=#000003")],
+        [
+            ("1:3..1:5", "fg=#000002"),
+            ("2:0..2:1", "fg=#000001"),
+            ("2:1..2:2", "fg=#000003"),
+            ("2:2..2:4", "fg=#000001"),
+        ],
+    );
+}
+
+#[test]
 #[should_panic(expected = "start must be less than end")]
 fn invalid_range() {
     r("1:5..1:1");

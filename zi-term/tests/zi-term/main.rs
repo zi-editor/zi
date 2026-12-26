@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use asciicast::Asciicast;
 use tui::backend::CrosstermBackend;
-use tui::{Rect, Terminal, TerminalOptions, Viewport};
+use tui::{DynFrame as _, Rect, Terminal, TerminalOptions, ToTui as _, Viewport};
 use zi::OpenFlags;
 
 #[tokio::test]
@@ -101,6 +101,119 @@ fn bundled_grammars_load() -> anyhow::Result<()> {
 
     anyhow::ensure!(failures.is_empty(), "{}", failures.join("\n"));
     Ok(())
+}
+
+/// The last matching pattern wins, as in nvim, so each bundled query has to have its general
+/// patterns before its specific ones.
+#[tokio::test]
+async fn bundled_highlights() -> anyhow::Result<()> {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("bundled-highlights");
+    std::fs::create_dir_all(&dir)?;
+
+    let mut failures = Vec::new();
+    for (filename, text, expected) in [
+        (
+            "main.c",
+            "int add(int a) { return sub(a); }",
+            &[("add", "function"), ("sub", "function")],
+        ),
+        (
+            "main.cpp",
+            "int add(int a) { return sub(a); }",
+            &[("add", "function"), ("sub", "function")],
+        ),
+        (
+            "App.cs",
+            "class Foo { int Add(int a) { return Sub(a); } }",
+            &[("Foo", "type"), ("Add", "function")],
+        ),
+        ("a.css", "p { --gap: 1; color: red; }", &[("--gap", "variable"), ("color", "property")]),
+        (
+            "a.exs",
+            "defmodule M do def add(a), do: sub(a) end",
+            &[("defmodule", "keyword"), ("add", "function")],
+        ),
+        ("main.go", "func add(a T) { L: sub(a.b) }", &[("add", "function"), ("L", "label")]),
+        ("main.go", "func add(a T) { sub(a.b) }", &[("sub", "function"), ("b)", "property")]),
+        ("Main.hs", "add x = sub x", &[("add", "function"), ("sub", "function")]),
+        (
+            "Main.java",
+            "class Foo { int add(int a) { return sub(a); } }",
+            &[("add", "function"), ("sub", "function")],
+        ),
+        (
+            "main.js",
+            "function add(a) { return sub(`x${a}`) }",
+            &[("add", "function"), ("a}", "variable")],
+        ),
+        (
+            "init.lua",
+            "local function add(a) return sub(a) end",
+            &[("add", "function"), ("sub", "function")],
+        ),
+        ("main.ml", "let add x y = sub x y", &[("add", "function"), ("sub", "function")]),
+        (
+            "main.m",
+            "int add(int a) { return sub(a); }",
+            &[("add", "function"), ("sub", "function")],
+        ),
+        ("a.nix", "{ add = a: sub a; }", &[("add", "function"), ("sub", "function")]),
+        (
+            "main.py",
+            "def add(a): return sub(len(a))",
+            &[("add", "function"), ("len", "function.builtin")],
+        ),
+        ("main.R", "add <- function(a) { sub(a) }", &[("add", "function"), ("sub", "function")]),
+        ("main.rb", "def add(a) = sub(a)", &[("add", "function"), ("sub", "function")]),
+        ("main.rs", "fn add(a: T) { sub(a) }", &[("add", "function"), ("sub", "function")]),
+        ("a.swift", "func add(a: Int) { sub(a) }", &[("add", "function"), ("sub", "function")]),
+        (
+            "a.tsx",
+            "function add(a: T) { return sub(a) }",
+            &[("add", "function"), ("sub", "function")],
+        ),
+        ("a.yaml", "key: value", &[("key", "property"), ("value", "string")]),
+        ("a.zig", "fn add(a: T) void { sub(a); }", &[("add", "function"), ("sub", "function")]),
+    ] {
+        let path = dir.join(filename);
+        std::fs::write(&path, text)?;
+        for &(word, highlight) in expected {
+            let (actual, expected) = drawn_and_theme_color(path.clone(), word, highlight).await?;
+            if actual != expected {
+                failures.push(format!("{filename}: `{word}` is not drawn as {highlight}: {text}"));
+            }
+        }
+    }
+
+    anyhow::ensure!(failures.is_empty(), "{}", failures.join("\n"));
+    Ok(())
+}
+
+/// The color that the first `word` in the file is drawn in, and that of `highlight` in the theme.
+async fn drawn_and_theme_color(
+    path: PathBuf,
+    word: &'static str,
+    highlight: &'static str,
+) -> anyhow::Result<(tui::Color, tui::Color)> {
+    let size = (100, 10);
+    let (mut editor, tasks) = zi::Editor::new(zi_wasm::WasmBackend::default(), size);
+    let client = editor.client();
+    tokio::spawn(async move {
+        editor.run(futures_util::stream::empty(), tasks, ()).await.unwrap();
+    });
+    client.with(move |editor| editor.open(path, OpenFlags::empty())).await?.await?;
+    client
+        .with(move |editor| {
+            let mut frame = tui::TestFrame::new(size.0, size.1);
+            editor.render(&mut frame);
+            let cells = &frame.buffer_mut().content()[..usize::from(size.0)];
+            let line = cells.iter().map(tui::Cell::symbol).collect::<String>();
+            let column = line.find(word).ok_or_else(|| anyhow::anyhow!("no {word} in {line}"))?;
+            let theme = zi::Theme::default();
+            let style = theme.highlight_id_by_name(highlight).style(&theme).unwrap();
+            Ok((cells[column].fg, style.to_tui().fg.unwrap()))
+        })
+        .await
 }
 
 #[tokio::test]

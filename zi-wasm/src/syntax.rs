@@ -154,8 +154,11 @@ impl Syntax {
                 let language = load_language(file_type, &std::fs::read(wasm_path)?)?;
 
                 let highlights_text = std::fs::read_to_string(highlights_path)?;
-                let highlights_query =
-                    &*Box::leak(Box::new(Query::new(&language, &highlights_text)?));
+                let highlights_query = &*Box::leak(Box::new(load_highlights_query(
+                    file_type,
+                    &language,
+                    &highlights_text,
+                )?));
                 let indents_query =
                     load_indents_query(file_type, &language, &grammar_dir.join("indents.scm"))
                         .map(|query| &*Box::leak(Box::new(query)));
@@ -184,6 +187,28 @@ fn load_language(
         parser.set_wasm_store(store).expect("this succeeded during initialization");
         language
     })
+}
+
+/// Load the language's highlight query, without the patterns that have a predicate we don't
+/// evaluate, such as nvim's `#lua-match?`: they would match regardless of it.
+fn load_highlights_query(
+    file_type: FileType,
+    language: &tree_sitter::Language,
+    source: &str,
+) -> Result<Query, tree_sitter::QueryError> {
+    let mut query = Query::new(language, source)?;
+    for pattern in 0..query.pattern_count() {
+        let unsupported = query
+            .general_predicates(pattern)
+            .iter()
+            .find(|predicate| predicate.operator.ends_with('?'))
+            .map(|predicate| predicate.operator.clone());
+        if let Some(predicate) = unsupported {
+            tracing::debug!(%file_type, pattern, %predicate, "skipping highlight pattern");
+            query.disable_pattern(pattern);
+        }
+    }
+    Ok(query)
 }
 
 /// Load the language's indent query, if it has one. A query that doesn't load is logged and

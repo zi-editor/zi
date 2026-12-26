@@ -5,7 +5,7 @@ use stdx::iter::IteratorExt;
 use stdx::merge::Merge;
 use tui::{Rect, StatefulWidget, ToTui as _, Widget as _};
 use zi_core::style::Style;
-use zi_core::{IteratorRangeExt, PointRange, Size};
+use zi_core::{IteratorRangeExt, PointRange, Size, flatten_ranges};
 use zi_text::{AnyText, AnyTextSlice, PointRangeExt, Text, TextSlice};
 
 use super::{Editor, State};
@@ -200,10 +200,12 @@ impl Editor {
             start_byte..end_byte
         };
 
-        let syntax_highlights = buf
-            .syntax_highlights(self, &mut query_cursor, relevant_point_range)
-            .skip_while(|hl| hl.range.end().line() < line_offset)
-            .filter_map(|hl| Some((hl.range, hl.id.style(&theme)?)));
+        // As in nvim, a later capture wins over an earlier one, and one without a style is ignored.
+        let syntax_highlights = flatten_ranges(
+            buf.syntax_highlights(self, &mut query_cursor, relevant_point_range)
+                .filter(|hl| !hl.id.is_default())
+                .filter_map(|hl| Some((hl.range, hl.id.style(&theme)?))),
+        );
 
         let mark_highlights = buf
             .marks(relevant_byte_range)
@@ -225,6 +227,7 @@ impl Editor {
             .filter_map(|hl| Some((hl.range, hl.id.style(&theme)?)));
 
         let view_highlights = syntax_highlights
+            .into_iter()
             .range_merge(overlay_highlights)
             .range_merge(mark_highlights)
             .inspect(|(range, style)| {

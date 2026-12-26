@@ -100,7 +100,9 @@ impl BufferInternal for InspectorBuffer {
                         &mut query_cursor,
                         PointRange::new((0usize, 0usize), (usize::MAX, usize::MAX)),
                     )
-                    .find(|hl| hl.range.contains(&cursor))
+                    .filter(|hl| hl.range.contains(&cursor))
+                    // The one that is drawn: the last with a style.
+                    .max_by_key(|hl| !hl.id.is_default())
                 {
                     Some(hl) => {
                         let capture_name = target_buffer
