@@ -481,6 +481,46 @@ where
     }
 }
 
+/// Flattens overlapping single-line ranges into ordered, disjoint ones.
+/// Where ranges overlap, their values are merged in the order given, so the later one wins (as per [`Merge`]).
+pub fn flatten_ranges<T: Merge + Copy>(
+    ranges: impl IntoIterator<Item = (PointRange, T)>,
+) -> Vec<(PointRange, T)> {
+    let mut ranges = ranges.into_iter().enumerate().collect::<Vec<_>>();
+    ranges.sort_by_key(|(_, (range, _))| range.start());
+
+    let mut flattened = Vec::with_capacity(ranges.len());
+    // The ranges that cover `position`, in the order given.
+    let mut active = Vec::<(usize, Point, T)>::new();
+    let mut position = Point::default();
+    let mut advance = |active: &mut Vec<(usize, Point, T)>, to: Option<Point>| {
+        while let Some(first_end) = active.iter().map(|&(_, end, _)| end).min() {
+            let end = to.map_or(first_end, |to| first_end.min(to));
+            if position < end {
+                let value = active.iter().map(|&(_, _, value)| value).reduce(Merge::merge);
+                flattened.extend(value.map(|value| (PointRange::new(position, end), value)));
+                position = end;
+            }
+            if end < first_end {
+                break;
+            }
+            active.retain(|&(_, active_end, _)| active_end > end);
+        }
+        if let Some(to) = to {
+            position = to;
+        }
+    };
+
+    for (order, (range, value)) in ranges {
+        assert!(range.is_single_line(), "can only flatten single-line ranges: {range}");
+        advance(&mut active, Some(range.start()));
+        let index = active.partition_point(|&(other, _, _)| other < order);
+        active.insert(index, (order, range.end(), value));
+    }
+    advance(&mut active, None);
+    flattened
+}
+
 #[macro_export]
 macro_rules! point {
     ($line:literal:$col:literal) => {

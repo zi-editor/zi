@@ -136,6 +136,23 @@
 
         nvimQueries = "${nvim-treesitter}/runtime/queries";
 
+        # tree-sitter has no #lua-match?. These Lua patterns mean the same as regexes.
+        luaMatchAsRegex =
+          name: query:
+          pkgs.runCommand "zi-${name}-highlights.scm" { } ''
+            if grep 'lua-match?' ${query} | grep '%'; then
+              echo "Lua pattern in ${name}/highlights.scm is not a regex" >&2
+              exit 1
+            fi
+            sed -e 's/#lua-match?/#match?/' -e 's/#not-lua-match?/#not-match?/' ${query} > "$out"
+          '';
+
+        # zi and nvim let the last matching pattern win. The queries that these grammars come
+        # with have general patterns after specific ones, so use nvim-treesitter's.
+        nvimHighlights = pkgs.lib.genAttrs [ "css" "go" "haskell" "nix" "ruby" ] (
+          name: [ (luaMatchAsRegex name "${nvimQueries}/${name}/highlights.scm") ]
+        );
+
         # nvim-treesitter's indent query for `lang`: the files of the languages its
         # `; inherits:` line names, then its own, as nvim concatenates them.
         nvimIndents =
@@ -236,6 +253,10 @@
             ];
           })
           (compiledGrammar {
+            name = "zig";
+            highlights = [ (luaMatchAsRegex "zig" "${(parserFor "zig").src}/queries/highlights.scm") ];
+          })
+          (compiledGrammar {
             name = "xml";
             highlights = [ "${(parserFor "xml").src}/queries/xml/highlights.scm" ];
           })
@@ -263,7 +284,6 @@
           "scala"
           "sql"
           "svelte"
-          "zig"
         ];
 
         allGrammars = [
@@ -368,19 +388,21 @@
             ${nvim-treesitter.rev}), licensed under the Apache License 2.0 in
             nvim-treesitter-LICENSE. A language's file is its own query preceded by those its
             "; inherits:" line names. python/indents.scm has its #lua-match? predicates rewritten
-            as #match? regexes.
+            as #match? regexes. The highlights.scm of css, go, haskell, nix and ruby are
+            nvim-treesitter's too, with the same rewrite.
             EOF
           ''
           + pkgs.lib.concatMapStrings
             (
               g:
               let
+                highlights = nvimHighlights.${g.name} or g.highlights;
                 indents = indentsFor g.name;
               in
               ''
                 mkdir -p "$out/${g.name}"
                 cp ${g.wasm} "$out/${g.name}/language.wasm"
-                cat ${pkgs.lib.escapeShellArgs g.highlights} > "$out/${g.name}/highlights.scm"
+                cat ${pkgs.lib.escapeShellArgs highlights} > "$out/${g.name}/highlights.scm"
               ''
               + pkgs.lib.optionalString (indents != [ ]) ''
                 cat ${pkgs.lib.escapeShellArgs indents} > "$out/${g.name}/indents.scm"

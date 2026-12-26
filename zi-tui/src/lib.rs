@@ -9,7 +9,7 @@ use std::str::FromStr;
 use std::{cmp, fmt};
 
 pub use ratatui::backend::Backend;
-pub use ratatui::buffer::Buffer;
+pub use ratatui::buffer::{Buffer, Cell};
 pub use ratatui::layout::{Constraint, Direction, Layout, Rect};
 pub use ratatui::style::{Color, Modifier, Style};
 pub use ratatui::text::{Line, Span, Text};
