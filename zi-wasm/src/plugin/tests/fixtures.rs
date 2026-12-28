@@ -61,6 +61,7 @@ async fn rust_plugin() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
+#[ignore = "needs `moon`, which the nix shells don't have"]
 #[cfg_attr(test, mutants::skip)]
 async fn moonbit_plugin() -> anyhow::Result<()> {
     check_fixture_plugin(Language::MoonBit, "test-mbt").await
