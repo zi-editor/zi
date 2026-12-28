@@ -50,16 +50,7 @@ pub fn build_fixture_plugin(lang: Language) -> anyhow::Result<Vec<u8>> {
         Language::TypeScript => ("test-ts", &[("plugin-ts/plugin.ts", "src/plugin.ts")]),
         Language::JavaScript => ("test-js", &[("plugin-js/plugin.js", "src/plugin.js")]),
         Language::Rust => ("test-rs", &[("plugin-rs/lib.rs", "src/lib.rs")]),
-        Language::MoonBit => (
-            "test-mbt",
-            &[
-                ("plugin-mbt/dependency/plugin.mbt", "dependency/plugin.mbt"),
-                ("plugin-mbt/lifecycle/moon.pkg", "lifecycle/moon.pkg"),
-                ("plugin-mbt/lifecycle/plugin.mbt", "lifecycle/plugin.mbt"),
-                ("plugin-mbt/command/moon.pkg", "command/moon.pkg"),
-                ("plugin-mbt/command/plugin.mbt", "command/plugin.mbt"),
-            ],
-        ),
+        Language::MoonBit => anyhow::bail!("there is no MoonBit fixture"),
     };
     let fixtures = manifest_dir().join("fixtures");
     let files = files
