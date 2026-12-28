@@ -1,6 +1,7 @@
 mod completion;
 
 mod client;
+mod clipboard;
 mod config;
 mod count;
 pub(crate) mod cursor;
@@ -39,7 +40,6 @@ use std::sync::{Arc, OnceLock};
 use std::{cmp, fmt, io};
 
 use anyhow::bail;
-use arboard::Clipboard;
 use ignore::WalkState;
 use stdx::path::{PathExt, Relative};
 use tokio::sync::Notify;
@@ -49,6 +49,7 @@ use zi_text::{ReadonlyText, Rope, Text};
 
 pub use self::client::Client;
 use self::client::Request;
+use self::clipboard::Clipboard;
 use self::config::Settings;
 use self::count::Count;
 use self::db::Db;
@@ -101,25 +102,6 @@ bitflags::bitflags! {
         const FORCE = 1 << 0;
     }
 }
-
-// Ergonomic closure like clipboard access macro.
-// This exists for two reasons:
-// - We don't use a function so we can do partial borrows of `self`
-// - We want to hide the `Arc` error handling boilerplate. The arc is necessary as the error is not clone.
-macro_rules! with_clipboard {
-    ($self:expr, |$cb:ident| $body:expr) => {
-        match &mut $self.clipboard {
-            Ok(cb) => {
-                let $cb = cb;
-                let res = $body;
-                res.map_err(Arc::new)
-            }
-            Err(err) => Err(Arc::clone(err)),
-        }
-    };
-}
-
-use with_clipboard;
 
 fn pool() -> &'static rayon::ThreadPool {
     static POOL: OnceLock<rayon::ThreadPool> = OnceLock::new();
@@ -184,7 +166,7 @@ pub struct Editor {
     notify_quit: Arc<Notify>,
     backend: Box<dyn Backend>,
     plugin_managers: BTreeMap<&'static str, Arc<dyn PluginManager + Send + Sync>>,
-    clipboard: Result<Clipboard, Arc<arboard::Error>>,
+    clipboard: Clipboard,
     dot: Dot,
     count: Option<Count>,
     pending_find: Option<PendingFind>,
@@ -348,7 +330,7 @@ impl Editor {
             // plugins,
             empty_buffer,
             settings,
-            clipboard: Clipboard::new().map_err(Arc::new),
+            clipboard: Clipboard::new(),
             backend: Box::new(backend),
             keymap: default_keymap::new(),
             tree: layout::ViewTree::new(size, active_view),

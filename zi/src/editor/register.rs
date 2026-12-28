@@ -1,10 +1,9 @@
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
 use zi_text::{Delta, Deltas, Text};
 use zi_textobject::TextObjectKind;
 
-use super::{EditError, Selector, mode, register, set_error, with_clipboard};
+use super::{EditError, Selector, mode, register, set_error};
 use crate::view::SetCursorFlags;
 use crate::{Editor, Point, ViewId};
 
@@ -71,7 +70,7 @@ impl Editor {
         let reg = self.registers.get_or_insert(Registers::UNNAMED);
         reg.set(kind, content);
         let content = reg.content.clone();
-        if let Err(err) = with_clipboard!(self, |cb| cb.set_text(content)) {
+        if let Err(err) = self.clipboard.set_text(content) {
             set_error!(self, err);
         }
     }
