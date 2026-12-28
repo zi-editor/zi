@@ -468,7 +468,7 @@
                 (dir + "/package-lock.json")
               ];
             };
-            npmDepsHash = "sha256-47dwgIbHdkJT7qrs51wlqI1WcovdJqmAqbBdAnuQkLA=";
+            npmDepsHash = "sha256-y3qQU8D/fLp5I0C5iaYSQbEIiEn2Fw1rd720D8ywYqU=";
             dontNpmBuild = true;
             installPhase = ''
               runHook preInstall
