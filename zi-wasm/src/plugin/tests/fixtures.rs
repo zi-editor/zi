@@ -1,4 +1,4 @@
-//! The TypeScript, JavaScript, Rust and MoonBit fixture plugins, built through `zi-plugin`.
+//! The TypeScript, JavaScript and Rust fixture plugins, built through `zi-plugin`.
 
 use zi::{FileType, LanguageServiceId};
 use zi_plugin::Language;
@@ -58,11 +58,4 @@ async fn javascript_plugin() -> anyhow::Result<()> {
 #[cfg_attr(test, mutants::skip)]
 async fn rust_plugin() -> anyhow::Result<()> {
     check_fixture_plugin(Language::Rust, "test-rs").await
-}
-
-#[tokio::test]
-#[ignore = "needs `moon`, which the nix shells don't have"]
-#[cfg_attr(test, mutants::skip)]
-async fn moonbit_plugin() -> anyhow::Result<()> {
-    check_fixture_plugin(Language::MoonBit, "test-mbt").await
 }
