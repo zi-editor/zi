@@ -2,8 +2,8 @@
   "name": "zi-plugin-template",
   "private": true,
   "devDependencies": {
-    "@bytecodealliance/componentize-js": "0.25.0",
-    "@bytecodealliance/jco": "1.43.0",
-    "typescript": "7.0.2"
+    "@bytecodealliance/componentize-js": "0.25.1",
+    "@bytecodealliance/jco": "1.44.0",
+    "typescript": "7.1.2"
   }
 }
