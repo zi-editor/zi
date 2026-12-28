@@ -5581,6 +5581,7 @@ dependencies = [
  "slotmap",
  "smol_str",
  "stdx",
+ "tempfile",
  "tokio",
  "tokio-util",
  "tracing",

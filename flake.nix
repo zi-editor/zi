@@ -490,6 +490,8 @@
               pkgs.gopls
               pkgs.go
               pkgs.tree-sitter
+              # The clipboard tests copy through a real tmux.
+              pkgs.tmux
               pkgs.nodejs
               pkgs.gnumake
               # wasmtime-c-api's build script runs cmake.
