@@ -111,13 +111,13 @@
 
         perlArgs = {
           language = "perl";
-          version = "2.1.2";
+          version = "2.1.4";
           generate = true;
           src = pkgs.fetchFromGitHub {
             owner = "tree-sitter-perl";
             repo = "tree-sitter-perl";
-            rev = "v2.1.2";
-            hash = "sha256-Ll923NtSul0fG0z80RmceL52fHVI9fG3YeOp9BPw9XI=";
+            rev = "v2.1.4";
+            hash = "sha256-JKP9GII4h4Q26tV6twarMqtnBjZpHa+xaHub/iaLAoY=";
           };
         };
         perl = wasmBuildGrammar perlArgs;
