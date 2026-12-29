@@ -3,7 +3,7 @@
 
 use std::io;
 use std::os::unix::fs::MetadataExt as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::new;
 
@@ -33,7 +33,8 @@ fn create_file(mbs: usize) -> PathBuf {
     assert!(mbs <= 2048, "don't go too crazy :)");
 
     let path = (|| -> io::Result<_> {
-        let path = std::env::temp_dir().join(format!("zi-test-file-{mbs}mb-lines"));
+        let path =
+            Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("zi-test-file-{mbs}mb-lines"));
         if path.exists() {
             return Ok(path);
         }
