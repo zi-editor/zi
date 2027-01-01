@@ -1,87 +1,110 @@
+use std::cmp;
 use std::fmt::Write as _;
 use std::path::MAIN_SEPARATOR;
-use std::sync::Arc;
 
-use nucleo::Nucleo;
+use stdx::path::PathExt;
 
 use super::*;
 use crate::editor::Action;
 use crate::syntax::HighlightName;
 use crate::{Mode, filetype, hashmap, trie};
 
-pub struct ExplorerBuffer<T: Entry, F: 'static> {
+pub struct ExplorerBuffer {
     id: BufferId,
     path: PathBuf,
     url: Url,
-    text: String,
-    nucleo: Nucleo<T>,
-    cancel: Cancel,
+    listing: Listing,
     keymap: Keymap,
-    confirm: F,
     settings: Settings,
 }
 
-impl<T, F> ExplorerBuffer<T, F>
-where
-    T: Entry,
-    F: Fn(&mut Editor, T) + Copy,
-{
-    pub fn new(
-        id: BufferId,
-        path: PathBuf,
-        config: nucleo::Config,
-        notify: impl Fn() + Send + Sync + 'static,
-        confirm: F,
-    ) -> (Self, Injector<T>) {
-        let nucleo = Nucleo::new(config, Arc::new(notify), None, 1);
-        let cancel = Cancel::new();
-        let injector = Injector::new(nucleo.injector(), cancel.clone());
-        let keymap = {
-            let noop: Action = |_| {};
-            let confirm: Action = |editor| {
-                let (view, buf) = editor.db.view_and_buffer_as::<Self>(editor.tree().active());
-                let cursor = view.cursor();
-                if let Some(data) = buf
-                    .nucleo
-                    .snapshot()
-                    .get_matched_item(cursor.line() as u32)
-                    .map(|item| item.data.clone())
-                {
-                    let confirm = buf.confirm;
-                    confirm(editor, data);
+/// The entries of a directory, one to a line of `text`.
+#[derive(Default)]
+pub(crate) struct Listing {
+    entries: Box<[PathBuf]>,
+    text: String,
+}
+
+impl Listing {
+    pub(crate) fn read(dir: &Path) -> Self {
+        // Cannot use parallel iterator as it doesn't sort.
+        let walk = ignore::WalkBuilder::new(dir)
+            .max_depth(Some(1))
+            .hidden(false)
+            .ignore(false)
+            .sort_by_file_path(|a, b| {
+                if a.is_dir() && !b.is_dir() {
+                    cmp::Ordering::Less
+                } else if !a.is_dir() && b.is_dir() {
+                    cmp::Ordering::Greater
+                } else {
+                    a.cmp(b)
                 }
-            };
-            Keymap::from(hashmap! {
+            })
+            .build();
+
+        let entries = std::iter::once(dir.join(".."))
+            .chain(walk.filter_map(Result::ok).map(ignore::DirEntry::into_path))
+            .collect::<Box<[_]>>();
+
+        let mut text = String::new();
+        for entry in &entries {
+            writeln!(text, "{}", entry.clone().display_relative_to(dir))
+                .expect("writing to a String can't fail");
+        }
+
+        Self { entries, text }
+    }
+}
+
+impl ExplorerBuffer {
+    pub(crate) fn new(id: BufferId, path: PathBuf) -> Self {
+        let noop: Action = |_| {};
+        let confirm: Action = |editor| {
+            let (view, buf) = editor.db.view_and_buffer_as::<Self>(editor.tree().active());
+            if let Some(entry) = buf.entry(view.cursor().line()).map(Path::to_path_buf) {
+                editor.open_explorer_entry(entry);
+            }
+        };
+
+        Self {
+            id,
+            path,
+            listing: Listing::default(),
+            keymap: Keymap::from(hashmap! {
                 Mode::Normal => trie! ({
                     // Prevent the user from using insert mode in this buffer
                     "i" => noop,
                     "<CR>" => confirm,
                 }),
-            })
-        };
-        (
-            Self {
-                id,
-                path,
-                nucleo,
-                cancel,
-                keymap,
-                confirm,
-                url: Url::parse("buffer://explorer").unwrap(),
-                settings: Settings {
-                    readonly: Setting::new(true),
-                    fix_eol: Setting::new(false),
-                    buf_hidden: Setting::new(BufHidden::Wipe),
-                    ..Default::default()
-                },
-                text: Default::default(),
+            }),
+            url: Url::parse("buffer://explorer").unwrap(),
+            settings: Settings {
+                readonly: Setting::new(true),
+                fix_eol: Setting::new(false),
+                ..Default::default()
             },
-            injector,
-        )
+        }
+    }
+
+    pub(crate) fn dir(&self) -> &Path {
+        &self.path
+    }
+
+    pub(crate) fn set_listing(&mut self, listing: Listing) {
+        self.listing = listing;
+    }
+
+    pub(crate) fn entry(&self, line: Line) -> Option<&Path> {
+        self.listing.entries.get(line).map(PathBuf::as_path)
+    }
+
+    pub(crate) fn line_of(&self, entry: &Path) -> Option<Line> {
+        self.listing.entries.iter().position(|e| e == entry)
     }
 }
 
-impl<T: Entry, F: Send + Sync> BufferInternal for ExplorerBuffer<T, F> {
+impl BufferInternal for ExplorerBuffer {
     fn id(&self) -> BufferId {
         self.id
     }
@@ -115,7 +138,7 @@ impl<T: Entry, F: Send + Sync> BufferInternal for ExplorerBuffer<T, F> {
     }
 
     fn text(&self) -> &(dyn AnyText + 'static) {
-        &self.text
+        &self.listing.text
     }
 
     fn version(&self) -> u32 {
@@ -138,42 +161,18 @@ impl<T: Entry, F: Send + Sync> BufferInternal for ExplorerBuffer<T, F> {
         Some(&mut self.keymap)
     }
 
-    fn pre_render(
-        &mut self,
-        _: Internal,
-        _client: &Client,
-        _view: &crate::db::View,
-        area: tui::Rect,
-    ) {
-        if !self.nucleo.tick(10).changed {
-            return;
-        }
-
-        let snapshot = self.nucleo.snapshot();
-        self.text.clear();
-        let n = snapshot.matched_item_count().min(u32::from(area.height));
-        for item in snapshot.matched_items(..n) {
-            writeln!(self.text, "{}", item.data).expect("writing to a String can't fail");
-        }
-    }
-
     fn overlay_highlights<'a>(
         &'a self,
         editor: &'a Editor,
         _view: &crate::db::View,
         _size: Size,
     ) -> Box<dyn Iterator<Item = Highlight> + 'a> {
-        Box::new(
-            self.text.lines().enumerate().filter(|(_i, line)| line.ends_with(MAIN_SEPARATOR)).map(
-                |(i, line)| Highlight {
-                    range: PointRange::new((i, 0usize), (i, line.len())),
-                    id: editor.highlight_id_by_name(HighlightName::DIRECTORY),
-                },
-            ),
-        )
-    }
-
-    fn on_wipe(&mut self, _: Internal) {
-        self.cancel.cancel();
+        let lines = self.listing.text.lines().enumerate();
+        Box::new(lines.filter(|(_i, line)| line.ends_with(MAIN_SEPARATOR)).map(|(i, line)| {
+            Highlight {
+                range: PointRange::new((i, 0usize), (i, line.len())),
+                id: editor.highlight_id_by_name(HighlightName::DIRECTORY),
+            }
+        }))
     }
 }

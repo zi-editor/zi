@@ -22,7 +22,19 @@ impl Editor {
         let buf = buf.select(self);
         let prev = self.db.views[view].buffer();
         self.db.set_buffer(view, buf);
+        self.clamp_view(view);
         self.wipe_if_hidden(prev);
+    }
+
+    fn clamp_view(&mut self, view: ViewId) {
+        // A view that was never in the tree has no size, but it can't have left the start either.
+        if self[view].is_at_start() {
+            return;
+        }
+
+        let size = self.tree.view_size(view);
+        let (view, buf) = self.db.view_and_buffer_mut(view);
+        view.clamp_state(mode!(self), size, buf);
     }
 
     #[inline]
@@ -91,6 +103,7 @@ impl Editor {
         let row = self.view(view_id);
         let (id, buf, view) = (row.id(), row.buffer(), row.view.clone());
         let split_view = self.db.insert_view(buf, None, |id| View::split_from(id, view));
+        self.db.copy_buffer_views(id, split_view);
         self.tree.split(id, split_view, direction, constraint);
         split_view
     }
