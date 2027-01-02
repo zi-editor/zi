@@ -1,3 +1,4 @@
+use std::ffi::OsStr;
 use std::marker::PhantomData;
 use std::mem;
 use std::sync::Arc;
@@ -20,6 +21,8 @@ pub struct PickerBuffer<P: Picker> {
     display_view: ViewId,
     text: String,
     nucleo: Nucleo<P::Entry>,
+    /// Finds which characters of the shown entries matched.
+    matcher: nucleo::Matcher,
     cancel: Cancel,
     keymap: Keymap,
     picker: P,
@@ -179,23 +182,11 @@ enum EntryHighlight {
     Match,
 }
 
-impl EntryHighlight {
-    fn name(self) -> HighlightName {
-        match self {
-            Self::Directory => HighlightName::PICKER_DIRECTORY,
-            Self::Match => HighlightName::PICKER_MATCH,
-        }
-    }
-}
-
 /// The length of the directories, with the last separator, in an entry's `text`.
 fn directory_len(text: &str, path: &Path) -> usize {
-    let Some(name) = path.file_name() else { return 0 };
-    let path = path.display().to_string();
-    if !text.starts_with(&path) {
-        return 0;
-    }
-    path.len().saturating_sub(name.display().to_string().len())
+    let name = path.file_name().and_then(OsStr::to_str);
+    let (Some(path), Some(name)) = (path.to_str(), name) else { return 0 };
+    if text.starts_with(path) { path.len() - name.len() } else { 0 }
 }
 
 /// Disjoint ranges of an entry's `text` to highlight, in order.
@@ -241,6 +232,7 @@ where
             display_view,
             cancel,
             nucleo,
+            matcher: nucleo::Matcher::new(picker.config()),
             picker,
             dynamic_handler: None,
             url: Url::parse("buffer://picker").unwrap(),
@@ -416,13 +408,13 @@ impl<P: Picker + Send + Sync> BufferInternal for PickerBuffer<P> {
 
         let snapshot = self.nucleo.snapshot();
         let pattern = snapshot.pattern().column_pattern(0);
-        let mut matcher = nucleo::Matcher::new(self.picker.config());
+        let mut indices = Vec::new();
         let mut text = String::new();
         let mut highlights = Vec::new();
         for item in snapshot.matched_items(..snapshot.matched_item_count().min(100)) {
             let entry = item.data.to_string();
-            let mut indices = Vec::new();
-            pattern.indices(item.matcher_columns[0].slice(..), &mut matcher, &mut indices);
+            indices.clear();
+            pattern.indices(item.matcher_columns[0].slice(..), &mut self.matcher, &mut indices);
             indices.sort_unstable();
 
             let directory_len =
@@ -452,14 +444,15 @@ impl<P: Picker + Send + Sync> BufferInternal for PickerBuffer<P> {
             let old_len = editor[buf].text().len_bytes();
             editor.edit(display_view, &Deltas::new([Delta::new(0..old_len, text)]))?;
 
-            let marks = highlights
-                .into_iter()
-                .map(|(range, hl)| {
-                    Mark::builder(range.start)
-                        .width(range.len())
-                        .hl(editor.highlight_id_by_name(hl.name()))
-                })
-                .collect::<Vec<_>>();
+            let directory = editor.highlight_id_by_name(HighlightName::PICKER_DIRECTORY);
+            let matched = editor.highlight_id_by_name(HighlightName::PICKER_MATCH);
+            let marks = highlights.into_iter().map(|(range, highlight)| {
+                let hl = match highlight {
+                    EntryHighlight::Directory => directory,
+                    EntryHighlight::Match => matched,
+                };
+                Mark::builder(range.start).width(range.len()).hl(hl)
+            });
             let ns = editor.create_namespace("picker");
             editor[buf].replace_marks(ns, marks)?;
             Ok(())

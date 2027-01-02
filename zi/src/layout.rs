@@ -142,38 +142,39 @@ pub(crate) struct PickerFrame {
 }
 
 impl PickerFrame {
-    const RULE_HEIGHT: u16 = 1;
-
-    /// The area left for the views.
+    /// The area left for the views below the rule.
     fn inner(area: Rect) -> Rect {
-        let rule = Self::RULE_HEIGHT.min(area.height);
+        let rule = area.height.min(1);
         Rect { y: area.y + rule, height: area.height - rule, ..area }
     }
 
     /// Draw over the rendered views. The prompt and the divider go in the blank column that
     /// starts every view.
-    fn render(&self, editor: &Editor, area: Rect, root: &Node, surface: &mut tui::Buffer) {
+    fn render(
+        &self,
+        editor: &Editor,
+        area: Rect,
+        inner: Rect,
+        root: &Node,
+        surface: &mut tui::Buffer,
+    ) {
         if area.is_empty() {
             return;
         }
 
         let theme = editor.theme();
         let theme = theme.read();
+        let background = theme.highlight_id_by_name(HighlightName::BACKGROUND).style(&theme);
+        let base = theme.default_style().merge(background.unwrap_or_default());
         let style = |name| {
-            let background = theme.highlight_id_by_name(HighlightName::BACKGROUND).style(&theme);
             let style = theme.highlight_id_by_name(name).style(&theme);
-            theme
-                .default_style()
-                .merge(background.unwrap_or_default())
-                .merge(style.unwrap_or_default())
-                .to_tui()
+            base.merge(style.unwrap_or_default()).to_tui()
         };
         let (border, title) = (style(HighlightName::BORDER), style(HighlightName::TITLE));
 
         let width = usize::from(area.width);
         surface.set_stringn(area.x, area.y, "─".repeat(width), width, border);
 
-        let inner = Self::inner(area);
         if let Some(preview) = root.view_area(inner, self.preview).filter(|area| !area.is_empty()) {
             surface.set_stringn(preview.x, area.y, "┬", 1, border);
             for y in preview.top()..preview.bottom() {
@@ -213,14 +214,16 @@ impl Layer {
         self.frame = Some(frame);
     }
 
-    /// The area the views are laid out in.
-    fn inner_area(&self, area: Rect) -> Rect {
-        let area = (self.compute_area)(area);
-        if self.frame.is_some() { PickerFrame::inner(area) } else { area }
+    /// The area of the whole layer, and the part of it the views are laid out in.
+    fn areas(&self, area: Rect) -> (Rect, Rect) {
+        let outer = (self.compute_area)(area);
+        let inner = if self.frame.is_some() { PickerFrame::inner(outer) } else { outer };
+        (outer, inner)
     }
 
     pub fn view_area(&self, area: Rect, view: ViewId) -> Option<Rect> {
-        self.root.view_area(self.inner_area(area), view)
+        let (_, inner) = self.areas(area);
+        self.root.view_area(inner, view)
     }
 
     pub fn split(
@@ -244,11 +247,11 @@ impl Layer {
     }
 
     fn render(&self, editor: &Editor, area: Rect, surface: &mut tui::Buffer) {
-        let outer = (self.compute_area)(area);
+        let (outer, inner) = self.areas(area);
         tui::Clear.render(outer, surface);
-        self.root.render(editor, self.inner_area(area), surface);
+        self.root.render(editor, inner, surface);
         if let Some(frame) = &self.frame {
-            frame.render(editor, outer, &self.root, surface);
+            frame.render(editor, outer, inner, &self.root, surface);
         }
     }
 
