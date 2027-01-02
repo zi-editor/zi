@@ -1,8 +1,10 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
+use stdx::merge::Merge as _;
 use tui::{Constraint, Layout, Rect, ToTui as _, Widget as _};
 
+use crate::syntax::HighlightName;
 use crate::{Direction, Editor, Size, ViewId};
 
 pub(crate) struct ViewTree {
@@ -112,7 +114,7 @@ impl ViewTree {
         self.layers.last().expect("layers empty")
     }
 
-    fn top_mut(&mut self) -> &mut Layer {
+    pub(crate) fn top_mut(&mut self) -> &mut Layer {
         self.layers.last_mut().expect("layers empty")
     }
 
@@ -129,6 +131,65 @@ pub struct Layer {
     active: ViewId,
     root: Node,
     compute_area: Box<dyn Fn(Rect) -> Rect + Send>,
+    frame: Option<PickerFrame>,
+}
+
+/// The lines around a picker's views: a titled rule above them, a prompt and a preview divider.
+pub(crate) struct PickerFrame {
+    pub title: &'static str,
+    pub search: ViewId,
+    pub preview: ViewId,
+}
+
+impl PickerFrame {
+    /// The area left for the views below the rule.
+    fn inner(area: Rect) -> Rect {
+        let rule = area.height.min(1);
+        Rect { y: area.y + rule, height: area.height - rule, ..area }
+    }
+
+    /// Draw over the rendered views. The prompt and the divider go in the blank column that
+    /// starts every view.
+    fn render(
+        &self,
+        editor: &Editor,
+        area: Rect,
+        inner: Rect,
+        root: &Node,
+        surface: &mut tui::Buffer,
+    ) {
+        if area.is_empty() {
+            return;
+        }
+
+        let theme = editor.theme();
+        let theme = theme.read();
+        let background = theme.highlight_id_by_name(HighlightName::BACKGROUND).style(&theme);
+        let base = theme.default_style().merge(background.unwrap_or_default());
+        let style = |name| {
+            let style = theme.highlight_id_by_name(name).style(&theme);
+            base.merge(style.unwrap_or_default()).to_tui()
+        };
+        let (border, title) = (style(HighlightName::BORDER), style(HighlightName::TITLE));
+
+        let width = usize::from(area.width);
+        surface.set_stringn(area.x, area.y, "─".repeat(width), width, border);
+
+        if let Some(preview) = root.view_area(inner, self.preview).filter(|area| !area.is_empty()) {
+            surface.set_stringn(preview.x, area.y, "┬", 1, border);
+            for y in preview.top()..preview.bottom() {
+                surface.set_stringn(preview.x, y, "│", 1, border);
+            }
+        }
+
+        if let Some(search) = root.view_area(inner, self.search).filter(|area| !area.is_empty()) {
+            surface.set_stringn(search.x, search.y, "❯", 1, title);
+        }
+
+        if let Some(width) = width.checked_sub(2) {
+            surface.set_stringn(area.x + 2, area.y, format!(" {} ", self.title), width, title);
+        }
+    }
 }
 
 impl Layer {
@@ -141,11 +202,28 @@ impl Layer {
         active: ViewId,
         compute_area: impl Fn(Rect) -> Rect + Send + 'static,
     ) -> Self {
-        Layer { active, root: Node::View(active), compute_area: Box::new(compute_area) }
+        Layer {
+            active,
+            root: Node::View(active),
+            compute_area: Box::new(compute_area),
+            frame: None,
+        }
+    }
+
+    pub(crate) fn set_frame(&mut self, frame: PickerFrame) {
+        self.frame = Some(frame);
+    }
+
+    /// The area of the whole layer, and the part of it the views are laid out in.
+    fn areas(&self, area: Rect) -> (Rect, Rect) {
+        let outer = (self.compute_area)(area);
+        let inner = if self.frame.is_some() { PickerFrame::inner(outer) } else { outer };
+        (outer, inner)
     }
 
     pub fn view_area(&self, area: Rect, view: ViewId) -> Option<Rect> {
-        self.root.view_area((self.compute_area)(area), view)
+        let (_, inner) = self.areas(area);
+        self.root.view_area(inner, view)
     }
 
     pub fn split(
@@ -169,9 +247,12 @@ impl Layer {
     }
 
     fn render(&self, editor: &Editor, area: Rect, surface: &mut tui::Buffer) {
-        let area = (self.compute_area)(area);
-        tui::Clear.render(area, surface);
-        self.root.render(editor, area, surface);
+        let (outer, inner) = self.areas(area);
+        tui::Clear.render(outer, surface);
+        self.root.render(editor, inner, surface);
+        if let Some(frame) = &self.frame {
+            frame.render(editor, outer, inner, &self.root, surface);
+        }
     }
 
     fn close_view(&mut self, view: ViewId) -> TraverseResult<ViewId> {

@@ -1,3 +1,4 @@
+use std::ffi::OsStr;
 use std::marker::PhantomData;
 use std::mem;
 use std::sync::Arc;
@@ -9,6 +10,7 @@ use zi_text::TextMut;
 use super::*;
 use crate::editor::Action;
 use crate::lstypes::TextExt;
+use crate::syntax::HighlightName;
 use crate::{
     Active, Direction, Mode, OpenFlags, VerticalAlignment, ViewId, filetype, hashmap, lstypes, trie,
 };
@@ -19,6 +21,8 @@ pub struct PickerBuffer<P: Picker> {
     display_view: ViewId,
     text: String,
     nucleo: Nucleo<P::Entry>,
+    /// Finds which characters of the shown entries matched.
+    matcher: nucleo::Matcher,
     cancel: Cancel,
     keymap: Keymap,
     picker: P,
@@ -37,6 +41,9 @@ pub trait Picker: Send + Sync + Copy + 'static {
     fn select(self, editor: &mut Editor, entry: Self::Entry);
 
     fn confirm(self, editor: &mut Editor, entry: Self::Entry);
+
+    /// The path that the entry is displayed as, or that its text starts with.
+    fn path(self, entry: &Self::Entry) -> Option<&Path>;
 
     fn config(self) -> nucleo::Config {
         nucleo::Config::DEFAULT
@@ -87,6 +94,10 @@ where
 
     fn new(preview: ViewId) -> Self {
         Self { preview, marker: PhantomData }
+    }
+
+    fn path(self, entry: &Self::Entry) -> Option<&Path> {
+        entry.buffer_or_path().err()
     }
 
     fn config(self) -> nucleo::Config {
@@ -165,6 +176,49 @@ where
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EntryHighlight {
+    Icon,
+    Directory,
+    Match,
+}
+
+/// Shown before entries with a path. Needs a Nerd Font.
+const FILE_ICON: &str = "\u{f0f6}";
+
+/// The length of the directories, with the last separator, in an entry's `text`.
+fn directory_len(text: &str, path: &Path) -> usize {
+    let name = path.file_name().and_then(OsStr::to_str);
+    let (Some(path), Some(name)) = (path.to_str(), name) else { return 0 };
+    if text.starts_with(path) { path.len() - name.len() } else { 0 }
+}
+
+/// Disjoint ranges of an entry's `text` to highlight, in order.
+/// `matches` are the sorted indices of the graphemes that matched the search.
+fn entry_highlights(
+    text: &str,
+    directory_len: usize,
+    matches: &[u32],
+) -> Vec<(ops::Range<usize>, EntryHighlight)> {
+    let mut highlights = Vec::<(ops::Range<usize>, EntryHighlight)>::new();
+    for (i, (start, grapheme)) in text.grapheme_indices(true).enumerate() {
+        let highlight = if matches.binary_search(&(i as u32)).is_ok() {
+            EntryHighlight::Match
+        } else if start < directory_len {
+            EntryHighlight::Directory
+        } else {
+            continue;
+        };
+
+        let end = start + grapheme.len();
+        match highlights.last_mut() {
+            Some((range, last)) if range.end == start && *last == highlight => range.end = end,
+            Some(_) | None => highlights.push((start..end, highlight)),
+        }
+    }
+    highlights
+}
+
 impl<P> PickerBuffer<P>
 where
     P: Picker,
@@ -182,6 +236,7 @@ where
             display_view,
             cancel,
             nucleo,
+            matcher: nucleo::Matcher::new(picker.config()),
             picker,
             dynamic_handler: None,
             url: Url::parse("buffer://picker").unwrap(),
@@ -356,10 +411,33 @@ impl<P: Picker + Send + Sync> BufferInternal for PickerBuffer<P> {
         }
 
         let snapshot = self.nucleo.snapshot();
-        let items = snapshot
-            .matched_items(..snapshot.matched_item_count().min(100))
-            .map(|item| item.data.clone())
-            .collect::<Vec<_>>();
+        let pattern = snapshot.pattern().column_pattern(0);
+        let mut indices = Vec::new();
+        let mut text = String::new();
+        let mut highlights = Vec::new();
+        for item in snapshot.matched_items(..snapshot.matched_item_count().min(100)) {
+            let entry = item.data.to_string();
+            indices.clear();
+            pattern.indices(item.matcher_columns[0].slice(..), &mut self.matcher, &mut indices);
+            indices.sort_unstable();
+
+            let path = self.picker.path(item.data);
+            if path.is_some() {
+                highlights.push((text.len()..text.len() + FILE_ICON.len(), EntryHighlight::Icon));
+                text.push_str(FILE_ICON);
+                text.push(' ');
+            }
+
+            let directory_len = path.map_or(0, |path| directory_len(&entry, path));
+            let offset = text.len();
+            highlights.extend(
+                entry_highlights(&entry, directory_len, &indices)
+                    .into_iter()
+                    .map(|(range, hl)| (offset + range.start..offset + range.end, hl)),
+            );
+            text.push_str(&entry);
+            text.push('\n');
+        }
 
         let display_view = self.display_view;
         let buf_id = self.id;
@@ -372,16 +450,23 @@ impl<P: Picker + Send + Sync> BufferInternal for PickerBuffer<P> {
             Self::select_current(buf_id, editor);
 
             // update the display view with the new items
-            use std::fmt::Write;
             let buf = editor.view(display_view).buffer();
-            let text = editor[buf].text();
+            let old_len = editor[buf].text().len_bytes();
+            editor.edit(display_view, &Deltas::new([Delta::new(0..old_len, text)]))?;
 
-            let mut s = String::new();
-            for item in &items {
-                writeln!(s, "{item}")?;
-            }
-
-            editor.edit(display_view, &Deltas::new([Delta::new(0..text.len_bytes(), s)]))?;
+            let icon = editor.highlight_id_by_name(HighlightName::PICKER_ICON);
+            let directory = editor.highlight_id_by_name(HighlightName::PICKER_DIRECTORY);
+            let matched = editor.highlight_id_by_name(HighlightName::PICKER_MATCH);
+            let marks = highlights.into_iter().map(|(range, highlight)| {
+                let hl = match highlight {
+                    EntryHighlight::Icon => icon,
+                    EntryHighlight::Directory => directory,
+                    EntryHighlight::Match => matched,
+                };
+                Mark::builder(range.start).width(range.len()).hl(hl)
+            });
+            let ns = editor.create_namespace("picker");
+            editor[buf].replace_marks(ns, marks)?;
             Ok(())
         });
     }
@@ -400,5 +485,42 @@ impl<P: Picker + Send + Sync> BufferInternal for PickerBuffer<P> {
 
     fn as_any_mut(&mut self, _: Internal) -> &mut dyn Any {
         self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn highlights_directories_and_matches() {
+        use EntryHighlight::{Directory, Match};
+
+        #[track_caller]
+        fn check(text: &str, path: &str, matches: &[u32], expected: &[(&str, EntryHighlight)]) {
+            let highlights = entry_highlights(text, directory_len(text, Path::new(path)), matches);
+            let actual =
+                highlights.into_iter().map(|(range, hl)| (&text[range], hl)).collect::<Vec<_>>();
+            assert_eq!(actual, expected);
+        }
+
+        check("a.rs", "a.rs", &[], &[]);
+        check("src/a.rs", "src/a.rs", &[], &[("src/", Directory)]);
+        check(
+            "src/a.rs",
+            "src/a.rs",
+            &[1, 4, 5],
+            &[("s", Directory), ("r", Match), ("c/", Directory), ("a.", Match)],
+        );
+        // A search result has more after its path.
+        check("src/a.rs:3 x/y", "src/a.rs", &[], &[("src/", Directory)]);
+        check("lsp:1:2", "src/a.rs", &[], &[]);
+        // Matches count graphemes.
+        check(
+            "e\u{301}/b",
+            "e\u{301}/b",
+            &[0, 2],
+            &[("e\u{301}", Match), ("/", Directory), ("b", Match)],
+        );
     }
 }
