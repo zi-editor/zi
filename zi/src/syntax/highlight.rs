@@ -40,6 +40,11 @@ impl HighlightName {
         SEARCH = "search",
         VISUAL = "visual",
 
+        BORDER = "border",
+        TITLE = "title",
+        PICKER_DIRECTORY = "picker.directory",
+        PICKER_MATCH = "picker.match",
+
         ERROR = "error",
         WARNING = "warning",
         INFO = "info",
@@ -114,6 +119,10 @@ impl Default for Theme {
                 hi!(Hl::SEARCH => bg=0x00445400),
                 hi!(Hl::CURRENT_SEARCH => fg=0xeb773400 bg=0x00445400),
                 hi!(Hl::VISUAL => bg=0x28485800),
+                hi!(Hl::BORDER => fg=0x586e7500),
+                hi!(Hl::TITLE => fg=0x268bd200 bold),
+                hi!(Hl::PICKER_DIRECTORY => fg=0x586e7500),
+                hi!(Hl::PICKER_MATCH => fg=0xb5890000 bold),
                 hi!(Hl::ERROR => underline),
                 hi!(Hl::WARNING => underline),
                 hi!(Hl::INFO => underline),

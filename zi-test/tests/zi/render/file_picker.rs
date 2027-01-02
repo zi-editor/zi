@@ -19,12 +19,12 @@ async fn file_picker() {
 
     // Preview the binary file shouldn't break. Currently just renders an empty buffer.
     cx.snapshot(expect![[r#"
-        "  bin|                                                                                              "
-        "  tests/zi/testdirs/binary.bin                                                                      "
-        "                                                                                                    "
-        "                                                                                                    "
-        "                                                                                                    "
-        "                                                                                                    "
+        "── files ─────────────────────────────────────────┬─────────────────────────────────────────────────"
+        "❯ bin|                                            │                                                 "
+        "  tests/zi/testdirs/binary.bin                    │                                                 "
+        "                                                  │                                                 "
+        "                                                  │                                                 "
+        "                                                  │                                                 "
         "buffer://picker:1:3                                                                                 "
         "-- INSERT --                                                                                        "
     "#]])

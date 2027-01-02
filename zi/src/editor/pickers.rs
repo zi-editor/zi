@@ -1,10 +1,17 @@
 use super::*;
+use crate::layout::PickerFrame;
 use crate::{Mark, lstypes};
 
 struct PickerViews {
     preview: ViewId,
     display: ViewId,
     search: ViewId,
+}
+
+/// The path to show for a walked entry. Walking `.` gives paths that start with `./`.
+fn entry_path(entry: &ignore::DirEntry) -> PathBuf {
+    let path = entry.path();
+    path.strip_prefix(".").unwrap_or(path).to_path_buf()
 }
 
 impl Editor {
@@ -130,6 +137,7 @@ impl Editor {
         P: Picker,
     {
         let prev_mode = mode!(self);
+        let title = view_group;
         let view_group = match self.create_view_group(view_group) {
             Ok(view_group) => view_group,
             Err(id) => return id,
@@ -139,6 +147,7 @@ impl Editor {
 
         let PickerViews { preview, display, search } =
             self.create_picker_views(view_group, path.as_ref(), split_ratio);
+        self.tree.top_mut().set_frame(PickerFrame { title, search, preview });
         Self::restore_mode_on_picker_close(view_group, prev_mode);
 
         let mut injector = None;
@@ -308,14 +317,14 @@ impl Editor {
 
                 let deadline = std::time::Instant::now() + std::time::Duration::from_millis(50);
                 for entry in entries.by_ref() {
-                    if let Err(()) = injector.push(entry.into_path().display_owned()) {
+                    if let Err(()) = injector.push(entry_path(&entry).display_owned()) {
                         break;
                     }
 
                     if std::time::Instant::now() > deadline {
                         pool().spawn(move || {
                             for entry in entries {
-                                if let Err(()) = injector.push(entry.into_path().display_owned()) {
+                                if let Err(()) = injector.push(entry_path(&entry).display_owned()) {
                                     break;
                                 }
                             }
@@ -492,7 +501,7 @@ impl Editor {
                                     .push(Entry {
                                         byte_range,
                                         line: line.checked_sub(1).expect("1-indexed") as usize,
-                                        path: entry.path().to_path_buf(),
+                                        path: entry_path(&entry),
                                         content: content.trim_end().to_string(),
                                     })
                                     .is_err();
