@@ -178,9 +178,13 @@ where
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum EntryHighlight {
+    Icon,
     Directory,
     Match,
 }
+
+/// Shown before entries with a path. Needs a Nerd Font.
+const FILE_ICON: &str = "\u{f0f6}";
 
 /// The length of the directories, with the last separator, in an entry's `text`.
 fn directory_len(text: &str, path: &Path) -> usize {
@@ -417,8 +421,14 @@ impl<P: Picker + Send + Sync> BufferInternal for PickerBuffer<P> {
             pattern.indices(item.matcher_columns[0].slice(..), &mut self.matcher, &mut indices);
             indices.sort_unstable();
 
-            let directory_len =
-                self.picker.path(item.data).map_or(0, |path| directory_len(&entry, path));
+            let path = self.picker.path(item.data);
+            if path.is_some() {
+                highlights.push((text.len()..text.len() + FILE_ICON.len(), EntryHighlight::Icon));
+                text.push_str(FILE_ICON);
+                text.push(' ');
+            }
+
+            let directory_len = path.map_or(0, |path| directory_len(&entry, path));
             let offset = text.len();
             highlights.extend(
                 entry_highlights(&entry, directory_len, &indices)
@@ -444,10 +454,12 @@ impl<P: Picker + Send + Sync> BufferInternal for PickerBuffer<P> {
             let old_len = editor[buf].text().len_bytes();
             editor.edit(display_view, &Deltas::new([Delta::new(0..old_len, text)]))?;
 
+            let icon = editor.highlight_id_by_name(HighlightName::PICKER_ICON);
             let directory = editor.highlight_id_by_name(HighlightName::PICKER_DIRECTORY);
             let matched = editor.highlight_id_by_name(HighlightName::PICKER_MATCH);
             let marks = highlights.into_iter().map(|(range, highlight)| {
                 let hl = match highlight {
+                    EntryHighlight::Icon => icon,
                     EntryHighlight::Directory => directory,
                     EntryHighlight::Match => matched,
                 };

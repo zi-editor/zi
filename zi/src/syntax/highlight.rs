@@ -42,6 +42,7 @@ impl HighlightName {
 
         BORDER = "border",
         TITLE = "title",
+        PICKER_ICON = "picker.icon",
         PICKER_DIRECTORY = "picker.directory",
         PICKER_MATCH = "picker.match",
 
@@ -121,6 +122,7 @@ impl Default for Theme {
                 hi!(Hl::VISUAL => bg=0x28485800),
                 hi!(Hl::BORDER => fg=0x586e7500),
                 hi!(Hl::TITLE => fg=0x268bd200 bold),
+                hi!(Hl::PICKER_ICON => fg=0x268bd200),
                 hi!(Hl::PICKER_DIRECTORY => fg=0x586e7500),
                 hi!(Hl::PICKER_MATCH => fg=0xb5890000 bold),
                 hi!(Hl::ERROR => underline),
